@@ -12,7 +12,7 @@ import type {
   MarsReportPayload,
 } from '../shared/models.js';
 import { decodeMultiFilter, normalizeMultiFilter } from '../shared/multi-filter.js';
-import { daysInclusive, reportingDate, shiftDays as addDays } from './reporting-periods.js';
+import { coverageDay, daysInclusive, reportingDate, shiftDays as addDays } from './reporting-periods.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { metricRatio as ratio, metricShare, metricVariation } from './report-metrics.js';
 import { compileMovementUniverse, EXECUTABLE_UNIVERSES } from './report-universes.js';
@@ -396,7 +396,7 @@ export function getMarsReportMeta(): MarsReportMeta {
     sourceSystem: meta.get('source_system') ?? unavailable.sourceSystem,
     clientTypeCatalogSource: meta.get('client_type_catalog_source') ?? 'gesi_api',
     rowCount: Number(profile.rowCount ?? 0),
-    coverageFrom: meta.get('coverage_from') ?? minDate,
+    coverageFrom: coverageDay(meta.get('coverage_from')) || minDate,
     minDate,
     maxDate,
     reportingDate: reportDate,
@@ -411,7 +411,9 @@ export function getMarsReportMeta(): MarsReportMeta {
       branch: optionQuery(branchExpression),
       clientType: optionQuery(clientTypeExpression),
       channelGroup: MARS_CHANNELS,
-      brand: MARS_BRANDS.filter((brand) => availableBrands.has(brand)),
+      // Primero las marcas Mars habituales y después cualquier otra del universo,
+      // para que toda marca del desglose (p. ej. Temptation) pueda filtrarse.
+      brand: [...MARS_BRANDS.filter((brand) => availableBrands.has(brand)), ...[...availableBrands].filter((brand) => !MARS_BRANDS.includes(brand))],
       subcategoryGroup: MARS_SUBCATEGORIES,
     },
     universe: { companies: COMPANIES, branches: BRANCHES, productGroup: PRODUCT_GROUP, excludedClients: EXCLUDED_CLIENTS },

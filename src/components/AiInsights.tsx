@@ -23,6 +23,7 @@ import type {
   AiFrequentlyAskedQuestion,
   AiReportNarrative,
   AiSellerSummary,
+  AiStaleArtifactReference,
   AiStoredArtifact,
 } from '../../shared/ai';
 import { formatAiDisplayText } from '../lib/ai-display';
@@ -352,10 +353,17 @@ export function AiExecutiveBriefCard({
 
 export function AiCommercialExplanationCard({
   artifact,
+  stale,
 }: {
   artifact?: AiStoredArtifact<AiCommercialExplanation> | null;
+  stale?: AiStaleArtifactReference | null;
 }) {
-  if (!artifact) return null;
+  if (!artifact) {
+    return stale ? <aside className="commercial-ai-caution commercial-ai-stale">
+      <AlertTriangle size={15} />
+      <span><strong>Explicación con IA desactualizada</strong>La lectura guardada usa datos del {dateLabel(stale.snapshotAt)} que ya no coinciden con los actuales, por eso no se muestra. Los motivos y cifras de esta pantalla son los vigentes.</span>
+    </aside> : null;
+  }
   const value = artifact.output;
   return <details className="commercial-ai-explanation">
     <summary>
@@ -385,6 +393,7 @@ export function AiCommercialExplanationCard({
         <div><strong>Oportunidad para revisar</strong><p>{formatAiDisplayText(value.commercialOpportunity)}</p></div>
       </article>}
       {value.caution && <aside className="commercial-ai-caution"><AlertTriangle size={15} /><span><strong>Antes de avanzar</strong>{formatAiDisplayText(value.caution)}</span></aside>}
+      <ArtifactMeta artifact={artifact} />
       <AiFeedback artifact={artifact} />
     </div>
   </details>;

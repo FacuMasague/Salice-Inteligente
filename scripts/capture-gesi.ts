@@ -34,6 +34,8 @@ import {
 import { completeInventoryRows } from '../server/gesi/inventory-capture.js';
 import { priceProductIdBatches } from '../server/gesi/price-query.js';
 import type { GesiRawCapture, GesiRow } from '../server/gesi/types.js';
+import { mergeDocumentHeader } from '../server/gesi/document-merge.js';
+import { UNASSIGNED_ENDPOINT_REJECTED } from '../server/gesi/delivery-sheet-capture.js';
 
 const required = ['GESI_BASE_URL', 'GESI_USERNAME', 'GESI_PASSWORD', 'GESI_EMPRESA_ID', 'GESI_SUCURSAL_ID'] as const;
 const missing = required.filter((key) => !process.env[key]);
@@ -591,18 +593,14 @@ try {
     ),
   );
 } catch (error) {
-  // Include historical associations in this exclusion set: without a current
-  // explicit source answer these documents are UNKNOWN, never inferred unassigned.
-  const assignedKeys = new Set(deliverySheets.flatMap((sheet) => (
-    Array.isArray(sheet.listaDeComprobantesAsignados) ? sheet.listaDeComprobantesAsignados as GesiRow[] : []
-  )).map(documentIdentity));
-  unassignedDeliveryDocuments = allInvoiceHeaders
-    .filter((row) => String(row.fechaDeEmision ?? '').slice(0, 10) >= logisticsFrom.slice(0, 10))
-    .filter((row) => !assignedKeys.has(documentIdentity(row)));
+  // Sin respuesta explícita de GESI estos comprobantes quedan con estado de foja
+  // DESCONOCIDO. Restar las fojas leídas no prueba ausencia de foja: GetItem no
+  // documenta paginación ni denominador de sus comprobantes asignados.
+  unassignedDeliveryDocuments = [];
   optionalEndpointWarnings.push(
-    `Comprobantes sin foja: el endpoint específico fue rechazado; se derivaron ${unassignedDeliveryDocuments.length} factura(s) recientes como diferencia entre Facturas/GetList y todas las fojas leídas. ${error instanceof Error ? error.message : String(error)}`,
+    `${UNASSIGNED_ENDPOINT_REJECTED}; las facturas sin foja conocida quedan con estado no confirmado. ${error instanceof Error ? error.message : String(error)}`,
   );
-  console.warn(`Comprobantes sin foja derivados por diferencia: ${unassignedDeliveryDocuments.length}`);
+  console.warn('Comprobantes sin foja: endpoint rechazado; estado de foja no confirmado para las facturas sin foja conocida.');
 }
 
 await client.login();
@@ -650,17 +648,17 @@ const prices = previousCapture?.prices ?? await fetchPrices(catalogProductIDs);
 const invoiceDetailByKey = new Map(invoiceDetails.map((row) => [documentIdentity(row), row]));
 const invoices = allInvoiceHeaders
   .filter((row) => onOrAfter(row, historyFrom))
-  .map((row) => onOrAfter(row, salesDetailFrom) ? invoiceDetailByKey.get(documentIdentity(row)) ?? row : row);
+  .map((row) => onOrAfter(row, salesDetailFrom) ? mergeDocumentHeader(row, invoiceDetailByKey.get(documentIdentity(row))) : row);
 const creditNoteDetailByKey = new Map(creditNoteDetails.map((row) => [documentIdentity(row), row]));
 const preserveHistoricalSpt = !process.env.GESI_SPT_HISTORY_FROM && reusableSptHistory;
-const currentSptInvoices = allInvoiceHeaders.map((row) => invoiceDetailByKey.get(documentIdentity(row)) ?? row);
-const currentSptCreditNotes = allCreditNoteHeaders.map((row) => creditNoteDetailByKey.get(documentIdentity(row)) ?? row);
+const currentSptInvoices = allInvoiceHeaders.map((row) => mergeDocumentHeader(row, invoiceDetailByKey.get(documentIdentity(row))));
+const currentSptCreditNotes = allCreditNoteHeaders.map((row) => mergeDocumentHeader(row, creditNoteDetailByKey.get(documentIdentity(row))));
 const sptCoverageFrom = preserveHistoricalSpt
   ? existingCaptureMeta?.salesHistoryFrom ?? salesHistoryFrom
   : salesHistoryFrom;
 const creditNotes = allCreditNoteHeaders
   .filter((row) => onOrAfter(row, historyFrom))
-  .map((row) => onOrAfter(row, salesDetailFrom) ? creditNoteDetailByKey.get(documentIdentity(row)) ?? row : row);
+  .map((row) => onOrAfter(row, salesDetailFrom) ? mergeDocumentHeader(row, creditNoteDetailByKey.get(documentIdentity(row))) : row);
 const collectionDetailByKey = new Map(collectionDetails.map((row) => [documentIdentity(row), row]));
 const collections = collectionHeaders.map((row) => collectionDetailByKey.get(documentIdentity(row)) ?? row);
 const currentSptDetailCoverageFrom = [...currentSptInvoices, ...currentSptCreditNotes]

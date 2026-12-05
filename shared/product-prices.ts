@@ -2,7 +2,21 @@ import type { Product } from './models.js';
 
 export type PriceWindowDays = 30 | 90 | 180;
 export type PriceChangeStatus = 'strong_increase' | 'increase' | 'stable' | 'decrease' | 'strong_decrease' | 'new_observed' | 'unavailable';
-export type PricePerKgStatus = 'reliable' | 'ambiguous_presentation' | 'not_applicable' | 'no_reference';
+/** previous_rule: observación histórica cuyo contenido no coincide con el reconocido hoy. */
+export type PricePerKgStatus = 'reliable' | 'ambiguous_presentation' | 'not_applicable' | 'no_reference' | 'previous_rule';
+
+/**
+ * El historial de precios es append-only y guarda el contenido con la regla
+ * vigente al registrarlo. Un precio por kilo histórico sólo se publica si su
+ * contenido coincide con el que hoy se reconoce para el producto; el precio
+ * por unidad se conserva siempre.
+ */
+export function revalidateHistoryPricePerKg<T extends Pick<ProductPriceSnapshotPoint, 'contentKg' | 'referencePricePerKg' | 'pricePerKgStatus'>>(point: T, currentContentKg: number | null): T {
+  const sameContent = point.contentKg != null && currentContentKg != null && currentContentKg > 0
+    && Math.abs(point.contentKg - currentContentKg) < 1e-9;
+  if (sameContent || (point.contentKg == null && point.referencePricePerKg == null)) return point;
+  return { ...point, contentKg: null, referencePricePerKg: null, pricePerKgStatus: 'previous_rule' };
+}
 export type ProductPriceAlert = 'strong_reference_change' | 'strong_effective_change' | 'ambiguous_presentation' | 'none';
 
 export interface PriceComparison {
@@ -139,7 +153,7 @@ export function effectivePriceSampleIsReliable(observation: Pick<EffectivePriceO
 export function assessPricePerKg(product: Pick<Product, 'price' | 'contentKg' | 'referencePricePerKg' | 'vector'>): { status: PricePerKgStatus; explanation: string } {
   if (!(product.price > 0)) return { status: 'no_reference', explanation: 'GESI no entregó un precio de referencia positivo.' };
   if (product.contentKg && product.contentKg > 0 && product.referencePricePerKg && product.referencePricePerKg > 0) {
-    return { status: 'reliable', explanation: `Contenido neto verificable: ${product.contentKg.toLocaleString('es-AR')} kg por U1.` };
+    return { status: 'reliable', explanation: `Contenido reconocido en la presentación: ${product.contentKg.toLocaleString('es-AR')} kg por U1.` };
   }
   if ((product.vector?.alimento_seco ?? 0) >= 75) {
     return { status: 'ambiguous_presentation', explanation: 'Es alimento seco, pero la presentación no permite establecer kilos por U1 con suficiente confianza.' };

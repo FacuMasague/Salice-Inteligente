@@ -57,7 +57,9 @@ export async function prepareAiSchema(options: {
   if (pending && existsSync(path) && options.backupBeforeMigration !== false) {
     await backupOperationalDatabase(
       path,
-      resolve(options.backupDirectory ?? 'data/operations-backups'),
+      // Junto a la base que se migra: en producción es data/operations-backups;
+      // una base temporal de prueba no deja respaldos en el data/ del repositorio.
+      resolve(options.backupDirectory ?? resolve(dirname(path), 'operations-backups')),
       Number(process.env.SALICE_OPERATIONS_BACKUP_RETENTION ?? 10),
     );
   }
@@ -739,6 +741,16 @@ export class AiStore {
       WHERE ${clauses.join(' AND ')}
       ORDER BY a.created_at DESC, a.rowid DESC
     `).all(...values) as Record<string, unknown>[]).map((row) => this.mapArtifact<T>(row));
+  }
+
+  /** Paquete de evidencia con el que se generó un artefacto (JSON guardado). */
+  artifactInput(artifactId: string): unknown {
+    const row = this.database.prepare('SELECT input_json FROM ai_artifacts WHERE id = ?').get(artifactId) as { input_json?: string } | undefined;
+    try {
+      return row?.input_json ? JSON.parse(row.input_json) : null;
+    } catch {
+      return null;
+    }
   }
 
   runById(id: string) {

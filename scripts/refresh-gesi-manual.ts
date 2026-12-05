@@ -18,6 +18,7 @@ import {
   resolveActiveDataPaths,
 } from '../server/data-bundle.js';
 import { runAiEnrichment } from '../server/ai-enrichment.js';
+import { loadSnapshot } from '../server/store.js';
 import { sendDeveloperAlert } from '../server/developer-alerts.js';
 import { prepareAiSchema } from '../server/ai-store.js';
 import type { DashboardData } from '../shared/models.js';
@@ -160,8 +161,12 @@ try {
   currentStage = 'ai-enrichment';
   updateRefreshRunStage(run.id, currentStage);
   try {
+    // El paquete ya está activo: loadSnapshot devuelve lo que publicará el
+    // servidor. Se carga una sola vez, después de la vectorización de la corrida.
+    let served: Promise<DashboardData> | undefined;
     const aiRun = await runAiEnrichment({
       snapshot,
+      servedSnapshot: () => (served ??= loadSnapshot()),
       snapshotAt: snapshot.meta.generatedAt,
       bundleId: run.id,
       trigger: 'refresh',

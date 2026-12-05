@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { resolveActiveDataPaths } from '../server/data-bundle.js';
+import { coverageDay } from '../server/reporting-periods.js';
 
 const operationalPath = resolveActiveDataPaths().commercial;
 const referencePath = resolve(process.cwd(), 'data/reference/spt-pbix.sqlite');
@@ -90,7 +91,7 @@ const reference = new DatabaseSync(referencePath, { readOnly: true });
 const operationalMeta = metadata(operational);
 const referenceMeta = metadata(reference);
 const operationalMinDate = operationalMeta.get('min_date') ?? '';
-const operationalCoverageFrom = operationalMeta.get('coverage_from') ?? operationalMinDate;
+const operationalCoverageFrom = coverageDay(operationalMeta.get('coverage_from')) || operationalMinDate;
 const referenceCutoff = referenceMeta.get('max_date') ?? '';
 if (!/^\d{4}-\d{2}-\d{2}$/.test(referenceCutoff)) throw new Error('La referencia PBIX no informa un corte válido.');
 const start = `${referenceCutoff.slice(0, 7)}-01`;

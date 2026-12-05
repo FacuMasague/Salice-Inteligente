@@ -1,6 +1,9 @@
 import { GesiHttpError, type GesiClient } from './client.js';
 import type { GesiRow } from './types.js';
 
+/** Prefijo del aviso de captura cuando GetComprobantesNoAsignados fue rechazado. */
+export const UNASSIGNED_ENDPOINT_REJECTED = 'Comprobantes sin foja: el endpoint específico fue rechazado';
+
 const date = (value: unknown) => String(value ?? '').slice(0, 10);
 
 export function deliverySheetId(row: GesiRow) {

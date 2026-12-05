@@ -983,7 +983,10 @@ export function mergeOperationalData(snapshot: DashboardData): DashboardData {
       const evidence = { ...product.vectorMeta.evidence };
       productCorrections.forEach((correction) => {
         vector[correction.key] = correction.value;
-        evidence[correction.key] = [`Corrección de oficina: ${correction.reason}`, ...(evidence[correction.key] ?? [])].slice(0, 4);
+        // Idempotente: loadSnapshot reaplica las correcciones después de la
+        // posición por precio y no debe duplicar la misma evidencia.
+        const label = `Corrección de oficina: ${correction.reason}`;
+        evidence[correction.key] = [label, ...(evidence[correction.key] ?? []).filter((item) => item !== label)].slice(0, 4);
       });
       return { ...product, vector, vectorMeta: { ...product.vectorMeta, evidence } };
     }),

@@ -18,6 +18,8 @@ import {
   isExcludedSaliceClient,
   isSaliceDataScope,
 } from '../shared/salice-data-scope.js';
+import { coverageDay } from '../server/reporting-periods.js';
+import { productGroupLabel } from '../shared/product-group-labels.js';
 
 const capturePath = resolve(process.env.SALICE_CAPTURE_PATH ?? 'data/raw/gesi-salice-latest.json');
 const targetPath = resolve(process.env.SALICE_SPT_OUTPUT_PATH ?? 'data/spt-gesi.sqlite');
@@ -235,7 +237,7 @@ const writeDocument = (document: GesiRow, sign: 1 | -1, kind: 'invoice' | 'credi
       zones.get(zoneID) ?? (zoneID ? `Zona ${zoneID}` : ''),
       groupingID ? `Agrupación ${groupingID}` : '',
       clientTypes.get(typeID) ?? (typeID ? `Tipo ${typeID}` : ''),
-      productGroups.get(number(product?.grupoArtID)) ?? '',
+      productGroupLabel(productGroups.get(number(product?.grupoArtID)) ?? ''),
       channels.get(number(document.canalDeVentaID)) ?? '',
       text(client?.domicilio),
       companyID,
@@ -294,7 +296,7 @@ const metaValues: Record<string, string> = {
   row_count: String(insertedRows),
   min_date: dates.minDate ?? '',
   max_date: dates.maxDate ?? '',
-  coverage_from: captureMeta.salesHistoryFrom || dates.minDate || '',
+  coverage_from: coverageDay(captureMeta.salesHistoryFrom) || dates.minDate || '',
   source_document_count: String(sourceDocumentCount),
   unavailable_document_count: String(skippedHeadersWithoutDetail + Number(rejectedBackfillDocuments ?? 0)),
   missing_product_rows: String(missingProducts),

@@ -17,11 +17,13 @@ import { applyClientLocationQuality } from '../../shared/client-location.js';
 import { isCommercialSellerIncluded } from '../../shared/commercial-seller-scope.js';
 import { calculateInventoryMetrics, catalogParticipationReasons } from '../../shared/inventory-metrics.js';
 import { referenceUnitPricePerKg } from '../../shared/product-prices.js';
-import { applyCatalogPricePositioning, inferProductVectorV2, resolveProductContentKg, VECTOR_KEYS } from '../../shared/product-vectors.js';
+import { applyCatalogPricePositioning, inferProductVectorV2, VECTOR_KEYS } from '../../shared/product-vectors.js';
+import { assessProductContent, CONTENT_POLICY_VERSION } from '../../shared/product-content.js';
 import {
   isActionableReceivableAmount,
   isExcludedReceivableClient,
   isReceivableSeller,
+  reviewPriority,
 } from '../../shared/receivables-policy.js';
 import {
   SALICE_COMPANY_ID,
@@ -31,6 +33,9 @@ import {
   isSaliceDataScope,
 } from '../../shared/salice-data-scope.js';
 import type { GesiRawCapture, GesiRow } from './types.js';
+import { UNASSIGNED_ENDPOINT_REJECTED } from './delivery-sheet-capture.js';
+import { lastMonthWindows, withinWindow } from '../../shared/last-month-window.js';
+import { productGroupLabel } from '../../shared/product-group-labels.js';
 
 const number = (value: unknown, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const nullableNumber = (value: unknown) => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -168,9 +173,15 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
     throw new Error('El snapshot operativo sólo admite Salice empresa 3 / sucursal 3.');
   }
   const snapshotDate = date(capture.captureMeta.capturedAt);
-  const current90From = addDays(snapshotDate, -90);
-  const previous90From = addDays(snapshotDate, -180);
+  // 90 fechas exactas, incluido el día de corte (decisión P5 del 30/10/2026).
+  const current90From = addDays(snapshotDate, -89);
+  const previous90From = addDays(snapshotDate, -179);
+  // Ventana anterior con la misma cantidad de fechas que la actual (incluye el
+  // día de corte), para comparar ventas sin desigualdad de días.
+  const currentWindowDays = daysBetween(current90From, snapshotDate) + 1;
+  const previousEqualFrom = addDays(current90From, -currentWindowDays);
   const monthKeys = recentMonthKeys(snapshotDate);
+  const monthWindows = lastMonthWindows(snapshotDate);
 
   const sellerLabels = makeLabelMap(capture.masters.sellers, 'vendedorID', ['fantasia', 'razonSocial']);
   const branchDefinitions = new Map<number, GesiRow>();
@@ -349,7 +360,7 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
     const brand = productBrandLabels.get(number(row.filtroArticulos1ID)) || 'Sin marca informada';
     const line = productLineLabels.get(number(row.filtroArticulos2ID)) || 'Sin línea informada';
     const commercialFamily = productFamilyLabels.get(number(row.filtroArticulos3ID)) || 'Sin familia comercial informada';
-    const group = productGroupLabels.get(number(row.grupoArtID)) || 'Sin grupo informado';
+    const group = productGroupLabel(productGroupLabels.get(number(row.grupoArtID)) ?? '') || 'Sin grupo informado';
     const rawPack = text(row.embalaje);
     const unit = text(row.unidad1) || 'Unidad';
     const pack = rawPack && rawPack !== '1000' && rawPack !== '1' ? rawPack : unit;
@@ -393,12 +404,15 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
       group,
       pack,
     });
-    const contentKg = resolveProductContentKg({
+    const content = assessProductContent({
       unit1: unit,
       unit2: text(row.unidad2),
       unit2PerUnit1: number(row.unidad2XUnidad1) > 0 ? number(row.unidad2XUnidad1) : null,
       descriptions: [productName, productDescription, pack],
+      sku: id,
+      family,
     });
+    const contentKg = content.contentKg;
     return {
       id,
       sku: id,
@@ -419,6 +433,7 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
       catalogParticipation,
       price,
       contentKg,
+      contentEvidence: content.evidence,
       referencePricePerKg: null,
       pricePosition: 'unknown',
       stock: Math.round(inventory.availableStock * 100) / 100,
@@ -484,6 +499,14 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
       const previousInvoices = clientInvoices.filter((invoice) => date(invoice.fechaDeEmision) >= previous90From && date(invoice.fechaDeEmision) < current90From);
       const sales90d = roundMoney(currentInvoices.reduce((sum, invoice) => sum + number(invoice.importeTotal), 0));
       const previousSales90d = roundMoney(previousInvoices.reduce((sum, invoice) => sum + number(invoice.importeTotal), 0));
+      const previousSalesEqualWindow = roundMoney(clientInvoices
+        .filter((invoice) => date(invoice.fechaDeEmision) >= previousEqualFrom && date(invoice.fechaDeEmision) < current90From)
+        .reduce((sum, invoice) => sum + number(invoice.importeTotal), 0));
+      const salesIn = (window: { from: string; through: string }) => roundMoney(clientInvoices
+        .filter((invoice) => withinWindow(date(invoice.fechaDeEmision), window))
+        .reduce((sum, invoice) => sum + number(invoice.importeTotal), 0));
+      const salesLastMonth = salesIn(monthWindows.current);
+      const previousSalesLastMonth = salesIn(monthWindows.previous);
       const salesDelta = previousSales90d > 0
         ? Math.round(clamp((sales90d - previousSales90d) / previousSales90d * 100, -100, 300))
         : sales90d > 0 ? 100 : 0;
@@ -580,7 +603,7 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
         + (new Set(purchases.map((purchase) => purchase.productId)).size < 3 ? 10 : 0),
       )) : 0;
       const visitPriority = gesiStateId === 1
-        ? Math.round(clamp(collectionRisk * .58 + commercialOpportunity * .42))
+        ? reviewPriority(collectionRisk, commercialOpportunity)
         : 0;
       const health: Health = collectionRisk >= 55 ? 'critical' : collectionRisk >= 25 ? 'attention' : 'healthy';
       const salesByMonth = new Map(monthKeys.map((key) => [key, 0]));
@@ -629,6 +652,9 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
         lastPurchaseAt,
         nextVisitAt: addDays(snapshotDate, visitPriority >= 80 ? 1 : visitPriority >= 60 ? 3 : 7),
         sales90d,
+        previousSalesEqualWindow,
+        salesLastMonth,
+        previousSalesLastMonth,
         unmappedSales90d: roundMoney(sales90d - mappedSales),
         salesDelta,
         collectionRisk,
@@ -685,7 +711,11 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
       ...(sourceUnavailable ? { sourceUnavailable } : {}),
     };
   }).filter((sheet) => sheet.id > 0);
-  const explicitlyUnassigned = new Set((capture.unassignedDeliveryDocuments ?? [])
+  // Capturas anteriores derivaban esta lista por diferencia cuando el endpoint
+  // era rechazado; esa lista no confirma ausencia de foja y se ignora.
+  const unassignedDerived = capture.captureMeta.optionalEndpointWarnings
+    .some((warning) => warning.startsWith(UNASSIGNED_ENDPOINT_REJECTED));
+  const explicitlyUnassigned = new Set((unassignedDerived ? [] : capture.unassignedDeliveryDocuments ?? [])
     .filter(belongsToOperationalScope)
     .map(documentIdentity));
   const logisticsFrom = capture.captureMeta.logisticsFrom || addDays(snapshotDate, -45);
@@ -705,6 +735,8 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
         const contentKg = productContentKg.get(text(item.codigoDeItem));
         return contentKg ? sum + number(item.cantidadU1) * contentKg : sum;
       }, 0);
+      const contentComplete = deliveryProductItems.length > 0
+        && deliveryProductItems.every((item) => (productContentKg.get(text(item.codigoDeItem)) ?? 0) > 0);
       return {
         id,
         clientId: number(row.clienteID),
@@ -712,11 +744,10 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
         issuedAt: date(row.fechaDeEmision),
         suggestedDeliveryAt: suggestedDeliveryDate(date(row.fechaDeEmision)),
         amount: roundMoney(number(row.importeTotal)),
-        kilos: Math.round(inferredKilos * 100) / 100,
-        kiloDataStatus: (deliveryProductItems.length > 0
-          && deliveryProductItems.every((item) => (productContentKg.get(text(item.codigoDeItem)) ?? 0) > 0)
-          ? 'estimated'
-          : 'unavailable') as 'estimated' | 'unavailable',
+        kilos: contentComplete ? Math.round(inferredKilos * 100) / 100 : undefined,
+        kiloDataStatus: (contentComplete ? 'estimated' : 'unavailable') as 'estimated' | 'unavailable',
+        kiloCalculationVersion: CONTENT_POLICY_VERSION,
+        kiloDataReason: contentComplete ? 'Unidades del detalle × contenido reconocido por U1.' : 'El detalle contiene productos sin contenido verificable o no está disponible.',
         deliveryAddress: text(row.domicilioEntrega) || text(row.domicilio),
         locality: text(row.localidad) || 'Sin localidad',
         assignmentStatus,
@@ -866,7 +897,7 @@ export function validateNormalizedSnapshot(data: DashboardData) {
   const productIDs = new Set(data.products.map((product) => product.id));
   const snapshotDate = date(data.meta.generatedAt);
   const requiresPhysicalInventory = versionAtLeast(data.meta.version, '2.1.2');
-  const current90From = addDays(snapshotDate, -90);
+  const current90From = addDays(snapshotDate, -89);
   const check = (condition: boolean, message: string) => { if (!condition) issues.push(message); };
 
   check(data.meta.source === 'gesi', 'El snapshot normalizado no está marcado como GESI');

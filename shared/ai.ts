@@ -153,6 +153,12 @@ export interface AiOperationalBrief {
   limitations: string[];
 }
 
+/** Referencia a una lectura de IA guardada que ya no coincide con la evidencia publicada. */
+export interface AiStaleArtifactReference {
+  generatedAt: string;
+  snapshotAt: string;
+}
+
 export interface AiStoredArtifact<T> {
   artifactId: string;
   snapshotAt: string;

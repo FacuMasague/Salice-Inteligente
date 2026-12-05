@@ -331,7 +331,7 @@ export function AgendaView({
               </article>)}
             </section>
 
-            <AiCommercialExplanationCard artifact={selectedEntry.aiExplanation} />
+            <AiCommercialExplanationCard artifact={selectedEntry.aiExplanation} stale={selectedEntry.aiExplanationStale} />
 
             {!selectedOpportunityEligible ? <section className="agenda-offers"><div className="section-title-row"><div><span className="section-kicker"><AlertTriangle size={14} /> Sin oportunidades comerciales</span><h3>{selectedClient.salesBlocked ? 'Cliente con bloqueo de ventas' : 'Sin compras en los últimos 90 días'}</h3></div></div><p className="section-description">{selectedClient.salesBlocked ? 'Puede permanecer en la bandeja por cobranza, recordatorios o notas, pero no se muestra como oportunidad ni recibe productos sugeridos mientras figure con bloqueo de ventas.' : 'Puede permanecer en la bandeja por cobranza, recordatorios o notas, pero se necesita una compra reciente para evaluar su mix sin inventar afinidad.'}</p></section> : <InboxOpportunities client={selectedClient} onOpenProduct={onOpenProduct} />}
 

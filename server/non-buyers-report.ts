@@ -10,7 +10,7 @@ import type {
   NonBuyerSummary,
 } from '../shared/models.js';
 import { decodeMultiFilter, normalizeMultiFilter } from '../shared/multi-filter.js';
-import { previousThreeFullMonths as averageWindow, shiftDays } from './reporting-periods.js';
+import { coverageDay, previousThreeFullMonths as averageWindow, shiftDays } from './reporting-periods.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { compileMovementUniverse, EXECUTABLE_UNIVERSES } from './report-universes.js';
 import { ReloadableReadonlyDatabase } from './reloadable-database.js';
@@ -308,7 +308,7 @@ export function getNonBuyerReportMeta(): NonBuyerReportMeta {
     available: true,
     sourceSystem: meta.get('source_system') ?? unavailable.sourceSystem,
     rowCount: Number(profile.rowCount ?? 0),
-    coverageFrom: meta.get('coverage_from') ?? minDate,
+    coverageFrom: coverageDay(meta.get('coverage_from')) || minDate,
     minDate,
     maxDate,
     capturedAt: meta.get('captured_at') ?? '',

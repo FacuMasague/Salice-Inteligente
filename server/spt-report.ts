@@ -14,7 +14,7 @@ import type {
 } from '../shared/models.js';
 import { decodeMultiFilter, normalizeMultiFilter } from '../shared/multi-filter.js';
 import { CURRENT_COMMERCIAL_SELLERS, isCommercialSellerIncluded } from '../shared/commercial-seller-scope.js';
-import { cutoffDate, includeReportingMonth, isoDate as iso, monthEnd, monthStart, reportingDate, shiftedMonth, utcDate } from './reporting-periods.js';
+import { coverageDay, cutoffDate, includeReportingMonth, isoDate as iso, monthEnd, monthStart, reportingDate, shiftedMonth, utcDate } from './reporting-periods.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { metricShare, metricVariation, readMovementMetrics } from './report-metrics.js';
 import { SPT_MAIN_PRODUCT_GROUPS } from './report-product-groups.js';
@@ -32,9 +32,9 @@ const DEFAULT_CHANNELS = ['COSTA-RUTA2', 'Especializado', 'Especializado Z2', 'S
 // también las selecciones guardadas como ANDACOLLO y BEDYWOOD.
 const DEFAULT_PRODUCT_GROUPS = [...SPT_MAIN_PRODUCT_GROUPS];
 const SELLER_PAGE_CHANNELS = ['COSTA-RUTA2', 'Distribuidor', 'Especializado', 'Especializado Z2', 'Reventa', 'Reventa2', 'Small Retail', 'Partido de la Costa'];
-const SELLER_PAGE_PRODUCT_GROUPS = ['Baires Masivo', 'Baires SPT', 'CanCat', 'Drovet', 'Lokal', 'Nutri Pet', 'Patagonia Pet', 'Pet Nutrition', 'Sanicat', 'Andacollo', 'BedyWood', 'Sol Minerales'];
+const SELLER_PAGE_PRODUCT_GROUPS = ['Baires Masivo', 'Baires SPT', 'CanCat', 'Drovet', 'Lokal', 'Nutri Pet', 'Nutrición Profesional', 'Patagonia Pet', 'Pet Nutrition', 'Sanicat', 'Andacollo', 'BedyWood', 'Sol Minerales'];
 const QUARTER_PAGE_CHANNELS = ['COSTA-RUTA2', 'Especializado', 'Especializado Z2', 'Partido de la Costa'];
-const QUARTER_PAGE_PRODUCT_GROUPS = ['Baires Masivo', 'Baires SPT', 'Nutri Pet', 'Patagonia Pet', 'Pet Nutrition'];
+const QUARTER_PAGE_PRODUCT_GROUPS = ['Baires Masivo', 'Baires SPT', 'Nutri Pet', 'Nutrición Profesional', 'Patagonia Pet', 'Pet Nutrition'];
 const UNIVERSE = EXECUTABLE_UNIVERSES.spt;
 const EXCLUDED_CATEGORIES = [...UNIVERSE.excludedCategories];
 const COMPANIES = [...UNIVERSE.companies];
@@ -108,7 +108,7 @@ export function getSptReportMeta(): SptReportMeta {
     sourceFile: meta.get('source_file') ?? '',
     sourceSystem: meta.get('source_system') ?? 'GESI API · facturas, notas de crédito y maestros Salice',
     rowCount: Number(meta.get('row_count') ?? 0),
-    coverageFrom: meta.get('coverage_from') ?? meta.get('min_date') ?? '',
+    coverageFrom: coverageDay(meta.get('coverage_from')) || coverageDay(meta.get('min_date')),
     sourceDocumentCount: Number(meta.get('source_document_count') ?? 0),
     unavailableDocumentCount: Number(meta.get('unavailable_document_count') ?? 0),
     minDate: meta.get('min_date') ?? '',

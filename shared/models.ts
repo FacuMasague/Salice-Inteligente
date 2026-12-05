@@ -2,6 +2,7 @@ import type {
   AiCommercialExplanation,
   AiExecutiveBrief,
   AiReportNarrative,
+  AiStaleArtifactReference,
   AiStoredArtifact,
 } from './ai.js';
 
@@ -97,6 +98,16 @@ export type ProductCommercialStatus = 'commercializable' | 'not_commercializable
 export type StockSignalStatus = 'positive' | 'zero' | 'negative' | 'unavailable';
 export type StockSignalQuality = 'reliable' | 'attention' | 'insufficient';
 export type CatalogParticipationReason = 'active_master' | 'recent_sale' | 'nonzero_inventory';
+export type EstimatedKiloDataStatus = 'estimated' | 'partial' | 'unavailable';
+export type ContentPolicyVersion = 'net-content-3';
+
+export interface ProductContentEvidence {
+  version: ContentPolicyVersion;
+  status: 'recognized' | 'ambiguous' | 'contradictory' | 'unknown';
+  source: 'presentation';
+  reason: string;
+  declaration: string | null;
+}
 
 export interface ProductInventorySignal {
   capturedAt: string;
@@ -143,8 +154,10 @@ export interface Product {
   discontinuationStatus: 'not_reported';
   catalogParticipation: CatalogParticipationReason[];
   price: number;
-  /** Contenido neto estimado sólo cuando la presentación es inequívoca. */
+  /** Contenido reconocido en una presentación inequívoca; no es peso corporal ni U2 fiscal. */
   contentKg: number | null;
+  /** Procedencia del cálculo; opcional para compatibilidad con snapshots anteriores. */
+  contentEvidence?: ProductContentEvidence;
   /** Precio de referencia normalizado; no se calcula si la unidad es ambigua. */
   referencePricePerKg: number | null;
   /** Mediana por kilo de otros productos comparables del catálogo. */
@@ -255,6 +268,11 @@ export interface Client {
   lastPurchaseAt: string;
   nextVisitAt: string;
   sales90d: number;
+  /** Ventas del período inmediatamente anterior con la misma cantidad de fechas que sales90d. Ausente en snapshots previos. */
+  previousSalesEqualWindow?: number;
+  /** Ventas del último mes hasta el corte y del mes anterior hasta el mismo día (cuadro de Inicio). Ausentes en snapshots previos. */
+  salesLastMonth?: number;
+  previousSalesLastMonth?: number;
   unmappedSales90d: number;
   salesDelta: number;
   collectionRisk: number;
@@ -379,6 +397,9 @@ export interface DeliveryInvoice {
   amount: number;
   kilos?: number;
   kiloDataStatus?: 'available' | 'estimated' | 'unavailable';
+  /** Versión del contenido usado en cada renglón para estimar la carga. */
+  kiloCalculationVersion?: ContentPolicyVersion;
+  kiloDataReason?: string;
   deliveryAddress: string;
   locality: string;
   assignmentStatus: DeliveryAssignmentStatus;
@@ -1843,6 +1864,8 @@ export interface CommercialInboxSignal {
 
 export interface CommercialInboxEntry {
   aiExplanation?: AiStoredArtifact<AiCommercialExplanation> | null;
+  /** Explicación anterior que no coincide con la evidencia actual; no se muestra como vigente. */
+  aiExplanationStale?: AiStaleArtifactReference | null;
   clientId: number;
   clientName: string;
   seller: string;

@@ -77,7 +77,10 @@ export function buildReceivablesDashboard(input: Partial<Record<string, unknown>
   const selectedStatuses = decodeMultiFilter(workflowFilters.internalStatus);
   const selectedAging = decodeMultiFilter(workflowFilters.aging);
   const query = workflowFilters.query.toLocaleLowerCase('es');
-  const allDocuments = listPendingBalanceDocuments(base.clients.map((client) => client.clientId));
+  const allDocuments = listPendingBalanceDocuments(
+    base.clients.map((client) => client.clientId),
+    decodeMultiFilter(base.filters.seller),
+  );
   const documentsByClient = new Map<number, PendingBalanceDocumentRow[]>();
   for (const document of allDocuments) {
     const values = documentsByClient.get(document.clientId) ?? [];

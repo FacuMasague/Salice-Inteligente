@@ -15,7 +15,7 @@ import { SavedViewsBar } from '../components/SavedViewsBar';
 import { ReportContext, ReportEmptyNotice, ReportExportActions, ReportFilterActions, ReportState, reportActiveFilterCount } from '../components/ReportExperience';
 import { SingleSelectFilter } from '../components/SingleSelectFilter';
 import { SortButton } from '../components/SortButton';
-import { compactNumber, money, number } from '../lib/format';
+import { compactNumber, formatCalendarDate, money, number } from '../lib/format';
 import { cycleSort, emptySort, sortItems } from '../lib/sorting';
 import { reportFiltersFromLocation } from '../lib/report-links';
 import { usePinnedChart } from '../lib/use-pinned-chart';
@@ -40,14 +40,14 @@ const monthLabel = (value: string, long = false) => {
   return new Intl.DateTimeFormat('es-AR', { month: long ? 'long' : 'short', year: long ? 'numeric' : '2-digit' })
     .format(new Date(year, month - 1, 1)).replace('.', '');
 };
-const dateLabel = (value: string) => new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short' }).format(new Date(`${value}T12:00:00`)).replaceAll('.', '');
+const dateLabel = (value: string) => formatCalendarDate(value, { day: 'numeric', month: 'short' }).replaceAll('.', '');
 const kilos = (value: number, compact = false) => compact ? compactNumber(value) : number(value, 1);
 const price = (value: number | null) => value == null ? 'Sin base' : money(value);
 const percent = (value: number | null, signed = false) => value == null
   ? 'Sin base'
   : `${signed && value > 0 ? '+' : ''}${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 }).format(value)}%`;
 const sharePoints = (current: number, previous: number) => `${current - previous >= 0 ? '+' : ''}${number(current - previous, 1)} pp`;
-const periodRange = (start: string, end: string) => `${new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' }).format(new Date(`${start}T12:00:00`))}–${new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(`${end}T12:00:00`))}`;
+const periodRange = (start: string, end: string) => `${formatCalendarDate(start, { day: '2-digit', month: '2-digit' })}–${formatCalendarDate(end, { day: '2-digit', month: '2-digit', year: 'numeric' })}`;
 
 function SelectFilter({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) {
   return <MultiSelectFilter label={label} value={value} options={options} onChange={onChange} />;

@@ -35,6 +35,9 @@ function placeholders(values: readonly unknown[]) {
   return values.map(() => '?').join(', ');
 }
 
+/** UPPER de SQLite: sólo pasa a mayúsculas a-z, no las letras acentuadas. */
+export const sqliteUpper = (value: string) => value.replace(/[a-z]/g, (letter) => letter.toUpperCase());
+
 export function compileMovementUniverse(universe: ExecutableMovementUniverse) {
   const clauses: string[] = [];
   const parameters: SqlValue[] = [];
@@ -42,12 +45,12 @@ export function compileMovementUniverse(universe: ExecutableMovementUniverse) {
   const include = (column: string, values: readonly (string | number)[], textual = false) => {
     if (!values.length) return;
     clauses.push(`${textual ? (upperText ? `UPPER(TRIM(${column}))` : `TRIM(${column})`) : column} IN (${placeholders(values)})`);
-    parameters.push(...(textual && upperText ? values.map((value) => String(value).toUpperCase()) : values));
+    parameters.push(...(textual && upperText ? values.map((value) => sqliteUpper(String(value))) : values));
   };
   const exclude = (column: string, values: readonly string[]) => {
     if (!values.length) return;
     clauses.push(`${upperText ? `UPPER(TRIM(${column}))` : `TRIM(${column})`} NOT IN (${placeholders(values)})`);
-    parameters.push(...(upperText ? values.map((value) => value.toUpperCase()) : values));
+    parameters.push(...(upperText ? values.map((value) => sqliteUpper(value)) : values));
   };
   const excludeExact = (column: string, values: readonly string[]) => {
     if (!values.length) return;

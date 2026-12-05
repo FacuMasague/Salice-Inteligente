@@ -53,6 +53,23 @@ describe('análisis histórico de precios', () => {
     db.close();
   });
 
+  it('no publica el precio por kilo histórico calculado con un contenido que ya no se reconoce (H03)', () => {
+    const db = database();
+    const stored: ProductPriceSnapshotPoint[] = [{ ...history[0], contentKg: 40, referencePricePerKg: 2.5 }, history[1]];
+    const unknown = buildProductPriceDetailFromDatabase(db, product('A', { contentKg: null, referencePricePerKg: null }), stored, '2026-07-22T10:00:00.000Z', { window: 30 });
+    expect(unknown.snapshotHistory.map((point) => point.referencePricePerKg)).toEqual([null, null]);
+    expect(unknown.snapshotHistory.map((point) => point.contentKg)).toEqual([null, null]);
+    expect(unknown.snapshotHistory.every((point) => point.pricePerKgStatus === 'previous_rule')).toBe(true);
+    expect(unknown.snapshotHistory.map((point) => point.referencePrice)).toEqual([100, 120]);
+    expect(unknown.warnings.join(' ')).toContain('2 observaciones históricas usaron un contenido calculado con una regla anterior');
+
+    const known = buildProductPriceDetailFromDatabase(db, product('A'), stored, '2026-07-22T10:00:00.000Z', { window: 30 });
+    expect(known.snapshotHistory.map((point) => point.referencePricePerKg)).toEqual([null, 12]);
+    expect(known.snapshotHistory.map((point) => point.pricePerKgStatus)).toEqual(['previous_rule', 'reliable']);
+    expect(stored[0]).toMatchObject({ contentKg: 40, referencePricePerKg: 2.5, pricePerKgStatus: 'reliable' });
+    db.close();
+  });
+
   it('advierte una presentación alimenticia ambigua sin fabricar precio por kilo', () => {
     const db = database();
     const ambiguous = product('B', { price: 90, contentKg: null, referencePricePerKg: null, vector: vector(true) });

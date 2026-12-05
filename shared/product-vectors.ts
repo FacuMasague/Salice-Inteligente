@@ -4,6 +4,7 @@ import {
   type ProductVectorMeta,
   type VectorKey,
 } from './models.js';
+import { assessProductContent, type ProductContentInput } from './product-content.js';
 
 export const VECTOR_KEYS: VectorKey[] = [
   'perros', 'gatos', 'otras_especies', 'cachorros', 'adultos', 'senior',
@@ -170,9 +171,9 @@ export function inferProductVectorV21(input: ProductVectorInput): {
 
   // Porte de la mascota. Se evitan términos sueltos como "mini", "small" o
   // "grande" porque también describen envases, exhibidores y grandes animales.
-  signal('tamano_pequeno', ['raza pequena', 'razas pequenas', 'r pequena', 'small breed', 'mini breed', 'mini small', 'mordida pequena', 'perro pequeno', 'perros pequenos', 'perro chico'], { sources: ['name', 'description', 'line', 'commercialFamily'] });
-  signal('tamano_mediano', ['raza mediana', 'razas medianas', 'r mediana', 'medium breed', 'medium large', 'mordida mediana', 'perro mediano', 'perros medianos', 'perro med'], { sources: ['name', 'description', 'line', 'commercialFamily'] });
-  signal('tamano_grande', ['raza grande', 'razas grandes', 'r grande', 'large breed', 'large giant', 'medium large', 'mordida grande', 'perro grande', 'perros grandes', 'perro gigante', 'giant breed', 'perro gde', 'perro xl'], { sources: ['name', 'description', 'line', 'commercialFamily'] });
+  signal('tamano_pequeno', ['raza pequena', 'razas pequenas', 'raza peq', 'razas peq', 'r pequena', 'small breed', 'mini breed', 'mini small', 'mordida pequena', 'perro pequeno', 'perros pequenos', 'perro chico'], { sources: ['name', 'description', 'line', 'commercialFamily'] });
+  signal('tamano_mediano', ['raza mediana', 'razas medianas', 'r mediana', 'medium breed', 'medium large', 'm & l breeds', 'mordida mediana', 'perro mediano', 'perros medianos', 'perro med'], { sources: ['name', 'description', 'line', 'commercialFamily'] });
+  signal('tamano_grande', ['raza grande', 'razas grandes', 'r grande', 'large breed', 'large giant', 'medium large', 'm & l breeds', 'mordida grande', 'perro grande', 'perros grandes', 'perro gigante', 'giant breed', 'perro gde', 'perro xl'], { sources: ['name', 'description', 'line', 'commercialFamily'] });
 
   signal('premium', ['premium', 'super premium', 'ultra premium', 'select', 'holistic', 'high pro']);
   signal('economico', ['economico', 'economica', 'rinde', 'mantenimiento', 'maintenance']);
@@ -359,9 +360,9 @@ export function inferProductVectorV22(input: ProductVectorInput): {
   // El porte nunca se toma de Presentación ni de pesos. Sólo expresiones que
   // califican a la mascota pueden sostener estas dimensiones.
   const petSizeSources: SourceKey[] = ['name', 'description', 'line', 'commercialFamily'];
-  if (!anySourceHas(['raza pequena', 'razas pequenas', 'r pequena', 'small breed', 'mini breed', 'mini small', 'mordida pequena', 'perro pequeno', 'perros pequenos', 'perro chico'], petSizeSources)) clear('tamano_pequeno');
-  if (!anySourceHas(['raza mediana', 'razas medianas', 'medium breed', 'medium large', 'mordida mediana', 'perro mediano', 'perros medianos', 'perro med', 'mediana y grande'], petSizeSources)) clear('tamano_mediano');
-  if (!anySourceHas(['raza grande', 'razas grandes', 'large breed', 'large giant', 'medium large', 'mordida grande', 'perro grande', 'perros grandes', 'perro gigante', 'giant breed', 'perro gde', 'perro xl', 'mediana y grande'], petSizeSources)) clear('tamano_grande');
+  if (!anySourceHas(['raza pequena', 'razas pequenas', 'raza peq', 'razas peq', 'r pequena', 'small breed', 'mini breed', 'mini small', 'mordida pequena', 'perro pequeno', 'perros pequenos', 'perro chico'], petSizeSources)) clear('tamano_pequeno');
+  if (!anySourceHas(['raza mediana', 'razas medianas', 'medium breed', 'medium large', 'm & l breeds', 'mordida mediana', 'perro mediano', 'perros medianos', 'perro med', 'mediana y grande'], petSizeSources)) clear('tamano_mediano');
+  if (!anySourceHas(['raza grande', 'razas grandes', 'large breed', 'large giant', 'medium large', 'm & l breeds', 'mordida grande', 'perro grande', 'perros grandes', 'perro gigante', 'giant breed', 'perro gde', 'perro xl', 'mediana y grande'], petSizeSources)) clear('tamano_grande');
 
   const drovetContext = hasTerm(normalized.group, 'drovet');
   const structuredFood = hasTerm(normalized.category, 'alimentos balanceados');
@@ -435,45 +436,11 @@ export function estimateContentKgV21(...values: (string | undefined)[]) {
 }
 
 export function estimateContentKg(...values: (string | undefined)[]) {
-  const source = values.filter(Boolean).join(' ')
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/,/g, '.')
-    .replace(/[^a-z0-9.+x]+/g, ' ')
-    .trim();
-  const unitToKg = (value: number, unit: string) => unit.startsWith('k') ? value : value / 1000;
-  const valid = (value: number) => value > 0 && value <= 50 ? Math.round(value * 1000) / 1000 : null;
-  const bonus = source.match(/(\d+(?:\.\d+)?)\s*\+\s*(\d+(?:\.\d+)?)\s*(kg|kgs|kgr|kilo|kilos)\b/);
-  if (bonus) return valid(Number(bonus[1]) + Number(bonus[2]));
-  const countFirst = source.match(/(?<!\+)\b(\d{1,3})\s*x\s*(\d+(?:\.\d+)?)\s*(kg|kgs|kgr|kilo|kilos|g|gr|grs|gramo|gramos)\b/);
-  if (countFirst) {
-    const total = Number(countFirst[1]) * unitToKg(Number(countFirst[2]), countFirst[3]);
-    const resolved = valid(total);
-    if (resolved != null) return resolved;
-  }
-  const weightFirst = source.match(/\b(\d+(?:\.\d+)?)\s*(kg|kgs|kgr|kilo|kilos|g|gr|grs|gramo|gramos)\s*x\s*(\d{1,3})(?:\s*u)?\b/);
-  if (weightFirst) {
-    const total = unitToKg(Number(weightFirst[1]), weightFirst[2]) * Number(weightFirst[3]);
-    const resolved = valid(total);
-    if (resolved != null) return resolved;
-  }
-  return estimateContentKgV21(...values);
+  return assessProductContent({ descriptions: values }).contentKg;
 }
 
-export function resolveProductContentKg(input: {
-  unit1?: string;
-  unit2?: string;
-  unit2PerUnit1?: number | null;
-  descriptions: (string | undefined)[];
-}) {
-  const unit1 = normalize(input.unit1);
-  const unit2 = normalize(input.unit2);
-  const ratio = Number(input.unit2PerUnit1 ?? 0);
-  if (['un', 'unidad', 'u'].includes(unit1) && ['kg', 'kgs', 'kgr', 'kilo', 'kilos'].includes(unit2) && ratio > 0 && ratio <= 50) {
-    return Math.round(ratio * 1000) / 1000;
-  }
-  return estimateContentKg(...input.descriptions);
+export function resolveProductContentKg(input: ProductContentInput) {
+  return assessProductContent(input).contentKg;
 }
 
 const priceCohort = (product: Product) => {

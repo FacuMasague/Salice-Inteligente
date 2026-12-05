@@ -987,7 +987,7 @@ app.get('/api/agenda', async (req, res) => {
   const promises = listPromises({ limit: 1000 });
   const items = listAgendaItems({ includeCancelled: false });
   const inbox = buildCommercialInbox(data, date, seller, items, activities, promises, listReceivableCases());
-  res.json(attachCommercialExplanations(inbox, data.meta.generatedAt));
+  res.json(attachCommercialExplanations(inbox, data));
 });
 
 app.get('/api/ai/seller-summaries', async (_req, res) => {
@@ -995,7 +995,7 @@ app.get('/api/ai/seller-summaries', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.json({
     snapshotAt: data.meta.generatedAt,
-    summaries: getSellerSummaries(data.meta.generatedAt),
+    summaries: getSellerSummaries(data),
   });
 });
 
@@ -1004,7 +1004,7 @@ app.get('/api/ai/commercial-daily-brief', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.json({
     snapshotAt: data.meta.generatedAt,
-    artifact: getOperationalBrief('commercial_daily_brief', data.meta.generatedAt),
+    artifact: getOperationalBrief('commercial_daily_brief', data.meta.generatedAt, data),
   });
 });
 
@@ -1013,7 +1013,7 @@ app.get('/api/ai/product-demand-brief', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.json({
     snapshotAt: data.meta.generatedAt,
-    artifact: getOperationalBrief('product_demand_brief', data.meta.generatedAt),
+    artifact: getOperationalBrief('product_demand_brief', data.meta.generatedAt, data),
   });
 });
 
@@ -1021,7 +1021,7 @@ app.get('/api/ai/clients/:clientId/explanation', async (req, res) => {
   const clientId = Number(req.params.clientId);
   const data = await loadSnapshot();
   if (!data.clients.some((client) => client.id === clientId)) return res.status(404).json({ error: 'Cliente no encontrado.' });
-  return res.json({ artifact: getCommercialExplanation(clientId) });
+  return res.json(getCommercialExplanation(clientId, data));
 });
 
 app.get('/api/notifications', async (_req, res) => {

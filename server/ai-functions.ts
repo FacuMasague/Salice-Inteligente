@@ -43,6 +43,7 @@ import {
 } from './operational-store.js';
 import { buildPendingBalancesReport } from './pending-balances-report.js';
 import { buildProductDemandAnalysis } from './product-demand-analysis.js';
+import { CONTENT_POLICY_VERSION } from '../shared/product-content.js';
 import { buildSptReport } from './spt-report.js';
 
 export type AiReportId =
@@ -174,6 +175,13 @@ function warning(reportId: AiReportId, id: string, text: string) {
   return { id: `${reportId}:warning:${id}`, text };
 }
 
+function isLastDayOfMonth(value: string) {
+  const parsed = new Date(`${value.slice(0, 10)}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}/.test(value) || !Number.isFinite(parsed.getTime())) return false;
+  parsed.setUTCDate(parsed.getUTCDate() + 1);
+  return parsed.getUTCDate() === 1;
+}
+
 export function buildReportEvidence(reportId: AiReportId, payload: unknown): ReportEvidencePackage {
   const source = record(payload);
   const config = REPORT_CONFIG[reportId];
@@ -225,7 +233,8 @@ export function buildReportEvidence(reportId: AiReportId, payload: unknown): Rep
     warnings.push(warning(reportId, 'scope', 'La página principal y la lectura por vendedores pueden usar universos diferentes; esta narrativa describe sólo el paquete recibido.'));
   } else if (reportId === 'commercial-sales') {
     period = `${source.periodStart ?? ''} — ${source.periodEnd ?? ''}`;
-    partial = !Boolean(source.comparisonAvailable);
+    // Un mes cortado (1–21/10) es parcial aunque tenga comparación disponible.
+    partial = !Boolean(source.comparisonAvailable) || !isLastDayOfMonth(String(source.periodEnd ?? ''));
     const current = record(source.current);
     const comparison = record(source.comparison);
     metrics = [
@@ -295,7 +304,9 @@ export function buildReportEvidence(reportId: AiReportId, payload: unknown): Rep
     ];
     warnings.push(warning(reportId, 'agreements', 'Los datos actuales no incluyen el maestro de acuerdos comerciales; ese filtro no está disponible.'));
   } else {
-    period = `${source.salesWindowFrom ?? ''} — ${source.sourceMaxDate ?? ''}`;
+    // La cartera es un estado al corte; la ventana de 30 días sólo alimenta las ventas auxiliares.
+    period = `Cartera al ${source.sourceMaxDate ?? ''}`;
+    warnings.push(warning(reportId, 'sales-window', `Las ventas de 30 días cubren ${source.salesWindowFrom ?? ''} — ${source.sourceMaxDate ?? ''}; no son el período de la cartera, que es un estado al corte y no se compara con un mes anterior.`));
     metrics = [
       metric(reportId, 'pending', 'Saldo pendiente documental', source.pendingBalance, 'ARS'),
       metric(reportId, 'overdue', 'Saldo vencido documental', source.overdueBalance, 'ARS'),
@@ -490,7 +501,7 @@ function localDate(snapshotAt: string) {
   }).format(new Date(snapshotAt));
 }
 
-function inboxEvidence(data: DashboardData, snapshotAt: string) {
+export function inboxEvidence(data: DashboardData, snapshotAt: string, onlyClientId?: number) {
   const inbox = buildCommercialInbox(
     data,
     localDate(snapshotAt),
@@ -500,59 +511,103 @@ function inboxEvidence(data: DashboardData, snapshotAt: string) {
     listPromises({ limit: 1_000 }),
     listReceivableCases(),
   );
-  return {
-    inbox,
-    clients: inbox.entries.map((entry) => {
-      const client = data.clients.find((item) => item.id === entry.clientId)!;
-      const eligible = isCommercialOpportunityEligible(client);
-      const signalEvidence = entry.signals.map((signal, index) => ({
-        id: `client:${entry.clientId}:signal:${index + 1}`,
-        kind: signal.kind,
-        source: signal.source,
-        label: signal.label,
-        detail: signal.detail,
-        severity: signal.severity,
-        date: signal.date,
-        amount: signal.amount,
-      }));
-      const metricEvidence = [
-        { id: `client:${entry.clientId}:metric:collection-risk`, label: 'Riesgo de cobranza', value: entry.collectionRisk },
-        { id: `client:${entry.clientId}:metric:commercial-opportunity`, label: 'Oportunidad comercial', value: eligible ? entry.commercialOpportunity : null },
-        { id: `client:${entry.clientId}:metric:review-priority`, label: 'Prioridad de revisión', value: entry.visitPriority },
-        { id: `client:${entry.clientId}:metric:sales`, label: 'Ventas 90 días', value: entry.sales90d },
-        { id: `client:${entry.clientId}:metric:delta`, label: 'Variación de ventas', value: entry.salesDelta },
-        { id: `client:${entry.clientId}:metric:debt`, label: 'Saldo vencido', value: entry.overdueOutstanding },
-      ];
-      const opportunities = eligible
-        ? recommendProducts(client, data.clients, data.products, 3).map((item, index) => ({
-          id: `client:${entry.clientId}:opportunity:${index + 1}`,
-          productId: item.product.id,
-          product: item.product.name,
-          reason: item.reason,
-          confidence: item.confidence,
-          score: item.score,
-        }))
-        : [];
-      return {
-        clientId: entry.clientId,
-        seller: entry.seller,
-        eligibleForOpportunity: eligible,
-        salesBlocked: entry.salesBlocked,
-        portfolioStatus: entry.portfolioStatus,
-        metrics: metricEvidence,
-        signals: signalEvidence,
-        activitySummary: {
-          count: entry.notes.length,
-          categories: [...new Set(entry.notes.map((item) => item.type))],
-          latestAt: entry.notes[0]?.occurredAt ?? null,
-        },
-        opportunities,
-      };
-    }),
-  };
+  return { inbox, clients: commercialInboxClientEvidence(data, inbox, onlyClientId) };
 }
 
-function sellerEvidence(data: DashboardData) {
+/**
+ * Evidencia por cliente de la bandeja. La generación y la publicación usan
+ * esta misma función: una explicación sólo se muestra si su hash coincide.
+ */
+export function commercialInboxClientEvidence(data: DashboardData, inbox: CommercialInboxPayload, onlyClientId?: number) {
+  // Las oportunidades recorren el catálogo: la ficha de un cliente calcula sólo la suya.
+  return inbox.entries.filter((entry) => onlyClientId == null || entry.clientId === onlyClientId).map((entry) => {
+    const client = data.clients.find((item) => item.id === entry.clientId)!;
+    const eligible = isCommercialOpportunityEligible(client);
+    const signalEvidence = entry.signals.map((signal, index) => ({
+      id: `client:${entry.clientId}:signal:${index + 1}`,
+      kind: signal.kind,
+      source: signal.source,
+      label: signal.label,
+      detail: signal.detail,
+      severity: signal.severity,
+      date: signal.date,
+      amount: signal.amount,
+    }));
+    const metricEvidence = [
+      { id: `client:${entry.clientId}:metric:collection-risk`, label: 'Riesgo de cobranza', value: entry.collectionRisk },
+      { id: `client:${entry.clientId}:metric:commercial-opportunity`, label: 'Oportunidad comercial', value: eligible ? entry.commercialOpportunity : null },
+      { id: `client:${entry.clientId}:metric:review-priority`, label: 'Prioridad de revisión', value: entry.visitPriority },
+      { id: `client:${entry.clientId}:metric:sales`, label: 'Ventas 90 días', value: entry.sales90d },
+      { id: `client:${entry.clientId}:metric:delta`, label: 'Variación de ventas', value: entry.salesDelta },
+      { id: `client:${entry.clientId}:metric:debt`, label: 'Saldo vencido', value: entry.overdueOutstanding },
+    ];
+    const opportunities = eligible
+      ? recommendProducts(client, data.clients, data.products, 3).map((item, index) => ({
+        id: `client:${entry.clientId}:opportunity:${index + 1}`,
+        productId: item.product.id,
+        product: item.product.name,
+        reason: item.reason,
+        confidence: item.confidence,
+        score: item.score,
+      }))
+      : [];
+    return {
+      clientId: entry.clientId,
+      seller: entry.seller,
+      eligibleForOpportunity: eligible,
+      salesBlocked: entry.salesBlocked,
+      portfolioStatus: entry.portfolioStatus,
+      metrics: metricEvidence,
+      signals: signalEvidence,
+      activitySummary: {
+        count: entry.notes.length,
+        categories: [...new Set(entry.notes.map((item) => item.type))],
+        latestAt: entry.notes[0]?.occurredAt ?? null,
+      },
+      opportunities,
+    };
+  });
+}
+
+export function commercialExplanationEvidence(inbox: Pick<CommercialInboxPayload, 'weekStart' | 'weekEnd'>, client: ReturnType<typeof commercialInboxClientEvidence>[number]) {
+  return { weekStart: inbox.weekStart, weekEnd: inbox.weekEnd, clients: [client] };
+}
+
+type InboxClientEvidence = ReturnType<typeof commercialInboxClientEvidence>[number];
+
+/**
+ * Motivo principal de una explicación (decisión P2 del 30/10/2026): bloqueo,
+ * banda de riesgo y deuda vencida. Si no cambia, no se regenera: variaciones
+ * menores de ventas no justifican otra llamada a la IA.
+ */
+export function commercialExplanationMotive(client: Pick<InboxClientEvidence, 'salesBlocked' | 'metrics'>) {
+  const metric = (suffix: string) => Number(client.metrics.find((item) => item.id.endsWith(suffix))?.value ?? 0);
+  const risk = metric(':metric:collection-risk');
+  return canonicalJson({
+    salesBlocked: client.salesBlocked,
+    riskBand: risk >= 70 ? 'critical' : risk >= 55 ? 'high' : risk >= 25 ? 'attention' : 'low',
+    overdueThousands: Math.round(metric(':metric:debt') / 1000),
+  });
+}
+
+/** Evidencia del cliente con la que se generó su última explicación individual. */
+export function storedExplanationClient(store: AiStore, clientId: number) {
+  const artifact = store.latestArtifact<{ items: AiCommercialExplanation[] }>({
+    functionKey: 'commercial_inbox_explanation',
+    entityType: 'commercial_inbox_client',
+    entityId: String(clientId),
+  });
+  if (!artifact) return null;
+  const input = store.artifactInput(artifact.artifactId) as { clients?: InboxClientEvidence[] } | null;
+  const client = input?.clients?.find((item) => item.clientId === clientId);
+  return client ? { artifact, client } : null;
+}
+
+export function commercialExplanationHash(inbox: Pick<CommercialInboxPayload, 'weekStart' | 'weekEnd'>, client: ReturnType<typeof commercialInboxClientEvidence>[number]) {
+  return sha256(canonicalJson(commercialExplanationEvidence(inbox, client)));
+}
+
+export function sellerEvidence(data: DashboardData) {
   const active = data.clients.filter((client) => client.active);
   const names = [...new Set(active.map((client) => client.seller || 'Sin vendedor'))]
     .sort((left, right) => left.localeCompare(right, 'es'));
@@ -642,6 +697,7 @@ Jerarquizá la lectura así:
 - caution: una precaución específica del caso o un dato que conviene confirmar. Evitá frases de descargo genéricas.
 Distinguí si el ingreso se debe a una señal calculada, una promesa, un recordatorio o una nota de oficina.
 Nombrá las señales completas cuando sean relevantes: riesgo de cobranza, oportunidad comercial y prioridad de revisión. No uses las abreviaturas C, O o P. La oportunidad no es probabilidad y la prioridad no es una visita planificada.
+Riesgo de cobranza, oportunidad comercial y prioridad de revisión son puntajes absolutos de 0 a 100, no porcentajes ni probabilidades: escribilos como "57/100" o "57 puntos", nunca "57%".
 No afirmes que un producto fue ofrecido, no generes mensajes, guiones, tareas ni gestiones.
 Las notas de oficina se reciben sólo como conteos y categorías: no infieras su contenido.
 Cada item debe citar únicamente evidenceIds pertenecientes a ese mismo cliente.
@@ -664,6 +720,7 @@ Las combinaciones de especie, etapa o porte sólo se declaran cuando la entrada 
 const COMMERCIAL_DAILY_BRIEF_PROMPT = `Redactá una lectura breve de la bandeja comercial usando sólo los agregados recibidos.
 No identifiques clientes ni vendedores, no inventes causas y no conviertas señales en tareas o visitas planificadas.
 Riesgo de cobranza, oportunidad comercial y prioridad de revisión son señales distintas.
+Riesgo de cobranza, oportunidad comercial y prioridad de revisión son puntajes absolutos de 0 a 100, no porcentajes ni probabilidades: escribilos como "57/100" o "57 puntos", nunca "57%".
 Citá evidenceIds exactos en cada hallazgo y aspecto a revisar. No devuelvas elementos sin respaldo.
 No calcules porcentajes nuevos: usá solamente los porcentajes explícitos recibidos en la evidencia.
 Los porcentajes llevan exactamente dos decimales y los valores absolutos se presentan como enteros con separador de miles.`;
@@ -722,7 +779,7 @@ function productDemandBriefEvidence(data: DashboardData) {
   if (!demand) return null;
   const summary = [
     { id: 'product-demand:units', label: 'Unidades actuales', value: demand.summary.current.units },
-    { id: 'product-demand:kilos', label: 'Kilos estimados actuales', value: demand.summary.current.kilos },
+    { id: 'product-demand:kilos', label: demand.summary.kiloDataStatus === 'partial' ? 'Subtotal de kilos estimados actuales' : 'Kilos estimados actuales', value: demand.summary.kiloDataStatus === 'unavailable' ? null : demand.summary.current.kilos },
     { id: 'product-demand:sales', label: 'Venta actual', value: demand.summary.current.sales },
     { id: 'product-demand:buyers', label: 'Compradores únicos actuales', value: demand.summary.current.buyers },
     { id: 'product-demand:variation', label: 'Variación de unidades', value: demand.summary.variationPercent },
@@ -748,6 +805,8 @@ function productDemandBriefEvidence(data: DashboardData) {
     period: demand.currentRange,
     comparison: demand.previousRange,
     historyStatus: demand.historyStatus,
+    contentPolicyVersion: CONTENT_POLICY_VERSION,
+    kiloCoverage: { current: demand.summary.kiloDataStatus, previous: demand.summary.previousKiloDataStatus },
     summary,
     relevantRows,
     methodology: demand.rules,
@@ -757,7 +816,16 @@ function productDemandBriefEvidence(data: DashboardData) {
 export function createAiFunctionDefinitions(input: {
   store: AiStore;
   snapshotAt: string;
+  /**
+   * Datos tal como los publica el servidor (loadSnapshot). Las lecturas de
+   * clientes, vendedores, bandeja y demanda se generan sobre ellos para que el
+   * hash de su evidencia coincida con el que se valida al mostrarlas.
+   */
+  servedSnapshot?: () => Promise<DashboardData>;
 }): AiFunctionDefinition[] {
+  // Se resuelve al construir el primer trabajo que lo usa, ya después de la
+  // vectorización de productos de la misma corrida.
+  const served = async (snapshot: unknown) => input.servedSnapshot ? input.servedSnapshot() : snapshot as DashboardData;
   return [
     {
       key: 'product_vectorization',
@@ -855,20 +923,104 @@ export function createAiFunctionDefinitions(input: {
       },
     },
     {
+      key: 'seller_summary',
+      model: 'gpt-5.6-luna',
+      effort: 'low',
+      prompt: SELLER_PROMPT,
+      promptVersion: 6,
+      schemaVersion: 2,
+      schemaName: 'salice_seller_summaries_v1',
+      schema: SELLER_SUMMARY_SCHEMA as unknown as Record<string, unknown>,
+      maxOutputTokens: 2_500,
+      buildJobs: async (snapshot) => {
+        const sellers = sellerEvidence(await served(snapshot));
+        return sellers.map((seller) => ({
+          entityType: 'seller',
+          entityId: seller.seller,
+          evidence: { sellers: [seller] },
+          evidenceRefs: seller.refs,
+        }));
+      },
+      validateOutput: (output, job) => {
+        const expected = rows(record(job.evidence).sellers).map((item) => String(item.seller)).sort();
+        const actual = rows(record(output).items).map((item) => String(item.seller)).sort();
+        if (canonicalJson(actual) !== canonicalJson(expected)) {
+          return { valid: false, error: 'La salida no contiene exactamente los vendedores del lote.' };
+        }
+        return validateReferences(output as { items: AiSellerSummary[] }, job.evidenceRefs);
+      },
+    },
+    {
+      key: 'commercial_daily_brief',
+      model: 'gpt-5.6-terra',
+      effort: 'low',
+      prompt: COMMERCIAL_DAILY_BRIEF_PROMPT,
+      promptVersion: 3,
+      schemaVersion: 1,
+      schemaName: 'salice_commercial_daily_brief_v1',
+      schema: OPERATIONAL_BRIEF_SCHEMA as unknown as Record<string, unknown>,
+      maxOutputTokens: 1_200,
+      buildJobs: async (snapshot) => {
+        const evidence = commercialDailyBriefEvidence(await served(snapshot), input.snapshotAt);
+        const evidenceRefs = [
+          ...evidence.metrics.map((item) => item.id),
+          ...evidence.signalCounts.map((item) => item.id),
+        ];
+        return [{
+          entityType: 'commercial_daily',
+          entityId: `${evidence.period.from}:${evidence.period.through}`,
+          evidence,
+          evidenceRefs,
+        }];
+      },
+      validateOutput: (output, job) => validateReferences(output as AiOperationalBrief, job.evidenceRefs),
+    },
+    {
+      key: 'product_demand_brief',
+      model: 'gpt-5.6-terra',
+      effort: 'low',
+      prompt: PRODUCT_DEMAND_BRIEF_PROMPT,
+      promptVersion: 1,
+      schemaVersion: 1,
+      schemaName: 'salice_product_demand_brief_v1',
+      schema: OPERATIONAL_BRIEF_SCHEMA as unknown as Record<string, unknown>,
+      maxOutputTokens: 1_200,
+      buildJobs: async (snapshot) => {
+        const evidence = productDemandBriefEvidence(await served(snapshot));
+        if (!evidence) return [];
+        const evidenceRefs = [
+          ...evidence.summary.map((item) => item.id),
+          ...evidence.relevantRows.map((item) => item.id),
+        ];
+        return [{
+          entityType: 'product_demand',
+          entityId: '90-days',
+          evidence,
+          evidenceRefs,
+        }];
+      },
+      validateOutput: (output, job) => validateReferences(output as AiOperationalBrief, job.evidenceRefs),
+    },
+    // Última: si el tope de la corrida se agota con regeneraciones, no deja sin
+    // resúmenes de vendedores ni briefs, que se piden una vez por actualización.
+    {
       key: 'commercial_inbox_explanation',
       model: 'gpt-5.6-luna',
       effort: 'low',
       prompt: COMMERCIAL_PROMPT,
-      promptVersion: 5,
+      promptVersion: 6,
       schemaVersion: 3,
       schemaName: 'salice_commercial_explanations_v2',
       schema: COMMERCIAL_EXPLANATION_SCHEMA as unknown as Record<string, unknown>,
       maxOutputTokens: 2_500,
-      buildJobs: (snapshot) => {
-        const data = snapshot as DashboardData;
+      buildJobs: async (snapshot) => {
+        const data = await served(snapshot);
         const value = inboxEvidence(data, input.snapshotAt);
         return value.clients
-          .filter((client) => !input.store.hasCommercialInboxExplanation(client.clientId))
+          .filter((client) => {
+            const stored = storedExplanationClient(input.store, client.clientId);
+            return !stored || commercialExplanationMotive(stored.client) !== commercialExplanationMotive(client);
+          })
           .map((client) => {
             const refs = [
               ...client.metrics.map((item) => item.id),
@@ -878,11 +1030,7 @@ export function createAiFunctionDefinitions(input: {
             return {
               entityType: 'commercial_inbox_client',
               entityId: String(client.clientId),
-              evidence: {
-                weekStart: value.inbox.weekStart,
-                weekEnd: value.inbox.weekEnd,
-                clients: [client],
-              },
+              evidence: commercialExplanationEvidence(value.inbox, client),
               evidenceRefs: refs,
             };
           });
@@ -913,85 +1061,6 @@ export function createAiFunctionDefinitions(input: {
         return validateReferences(output, job.evidenceRefs);
       },
     },
-    {
-      key: 'seller_summary',
-      model: 'gpt-5.6-luna',
-      effort: 'low',
-      prompt: SELLER_PROMPT,
-      promptVersion: 6,
-      schemaVersion: 2,
-      schemaName: 'salice_seller_summaries_v1',
-      schema: SELLER_SUMMARY_SCHEMA as unknown as Record<string, unknown>,
-      maxOutputTokens: 2_500,
-      buildJobs: (snapshot) => {
-        const sellers = sellerEvidence(snapshot as DashboardData);
-        return sellers.map((seller) => ({
-          entityType: 'seller',
-          entityId: seller.seller,
-          evidence: { sellers: [seller] },
-          evidenceRefs: seller.refs,
-        }));
-      },
-      validateOutput: (output, job) => {
-        const expected = rows(record(job.evidence).sellers).map((item) => String(item.seller)).sort();
-        const actual = rows(record(output).items).map((item) => String(item.seller)).sort();
-        if (canonicalJson(actual) !== canonicalJson(expected)) {
-          return { valid: false, error: 'La salida no contiene exactamente los vendedores del lote.' };
-        }
-        return validateReferences(output as { items: AiSellerSummary[] }, job.evidenceRefs);
-      },
-    },
-    {
-      key: 'commercial_daily_brief',
-      model: 'gpt-5.6-terra',
-      effort: 'low',
-      prompt: COMMERCIAL_DAILY_BRIEF_PROMPT,
-      promptVersion: 2,
-      schemaVersion: 1,
-      schemaName: 'salice_commercial_daily_brief_v1',
-      schema: OPERATIONAL_BRIEF_SCHEMA as unknown as Record<string, unknown>,
-      maxOutputTokens: 1_200,
-      buildJobs: (snapshot) => {
-        const evidence = commercialDailyBriefEvidence(snapshot as DashboardData, input.snapshotAt);
-        const evidenceRefs = [
-          ...evidence.metrics.map((item) => item.id),
-          ...evidence.signalCounts.map((item) => item.id),
-        ];
-        return [{
-          entityType: 'commercial_daily',
-          entityId: `${evidence.period.from}:${evidence.period.through}`,
-          evidence,
-          evidenceRefs,
-        }];
-      },
-      validateOutput: (output, job) => validateReferences(output as AiOperationalBrief, job.evidenceRefs),
-    },
-    {
-      key: 'product_demand_brief',
-      model: 'gpt-5.6-terra',
-      effort: 'low',
-      prompt: PRODUCT_DEMAND_BRIEF_PROMPT,
-      promptVersion: 1,
-      schemaVersion: 1,
-      schemaName: 'salice_product_demand_brief_v1',
-      schema: OPERATIONAL_BRIEF_SCHEMA as unknown as Record<string, unknown>,
-      maxOutputTokens: 1_200,
-      buildJobs: (snapshot) => {
-        const evidence = productDemandBriefEvidence(snapshot as DashboardData);
-        if (!evidence) return [];
-        const evidenceRefs = [
-          ...evidence.summary.map((item) => item.id),
-          ...evidence.relevantRows.map((item) => item.id),
-        ];
-        return [{
-          entityType: 'product_demand',
-          entityId: '90-days',
-          evidence,
-          evidenceRefs,
-        }];
-      },
-      validateOutput: (output, job) => validateReferences(output as AiOperationalBrief, job.evidenceRefs),
-    },
   ];
 }
 
@@ -1001,6 +1070,23 @@ export function reportNarrativeHash(reportId: AiReportId, payload: unknown) {
 
 export function executiveBriefHash(payload: ExecutiveSummaryPayload) {
   return sha256(canonicalJson(buildExecutiveEvidence(payload)));
+}
+
+export function sellerSummaryHash(seller: ReturnType<typeof sellerEvidence>[number]) {
+  return sha256(canonicalJson({ sellers: [seller] }));
+}
+
+export function commercialDailyBriefJob(data: DashboardData, snapshotAt: string) {
+  const evidence = commercialDailyBriefEvidence(data, snapshotAt);
+  return {
+    entityId: `${evidence.period.from}:${evidence.period.through}`,
+    inputHash: sha256(canonicalJson(evidence)),
+  };
+}
+
+export function productDemandBriefHash(data: DashboardData) {
+  const evidence = productDemandBriefEvidence(data);
+  return evidence ? sha256(canonicalJson(evidence)) : null;
 }
 
 export function inboxWeekFromPayload(payload: CommercialInboxPayload) {

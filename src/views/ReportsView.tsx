@@ -12,7 +12,7 @@ import { SingleSelectFilter } from '../components/SingleSelectFilter';
 import { SortButton } from '../components/SortButton';
 import { clientPrimaryName, clientSecondaryName } from '../lib/client-name';
 import { clientKilos90d, productContentById } from '../lib/commercial-metrics';
-import { money, number } from '../lib/format';
+import { formatCalendarDate, money, number } from '../lib/format';
 import { cycleSort, emptySort, sortItems } from '../lib/sorting';
 import { reportFiltersFromLocation } from '../lib/report-links';
 import { usePinnedChart } from '../lib/use-pinned-chart';
@@ -213,7 +213,7 @@ export function ReportsView({ data, onOpen, onOpenSeller, onOpenBrand }: Reports
 
     <div className="general-kpis">
       <article><span className="general-kpi-icon green"><Scale size={20} /></span><div><small>Facturación / kilos del período</small><strong>{money(report.netAmount, true)}</strong><em>{number(report.kilos, 2)} kg · {number(report.clients)} compradores</em></div></article>
-      <article><span className="general-kpi-icon green"><BarChart3 size={20} /></span><div><small>Resultado real</small><strong>{metric(report.actual, report.unit, true)}</strong><em>Hasta el {new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short' }).format(new Date(`${report.periodEnd}T12:00:00`))}</em></div></article>
+      <article><span className="general-kpi-icon green"><BarChart3 size={20} /></span><div><small>Resultado real</small><strong>{metric(report.actual, report.unit, true)}</strong><em>Hasta el {formatCalendarDate(report.periodEnd, { day: '2-digit', month: 'short' })}</em></div></article>
       <article><span className="general-kpi-icon blue"><Target size={20} /></span><div><small>Objetivo mensual</small><strong>{metric(report.target, report.unit, true)}</strong><em>{selectedMonthPlan?.name ?? monthLabel(report.selectedMonth, true)}</em></div></article>
       <article><span className="general-kpi-icon ochre"><Gauge size={20} /></span><div><small>Cumplimiento</small><strong>{percent(report.completion, 1)}</strong><em>{report.target ? `${metric(Math.abs(report.gap), report.unit, true)} ${report.gap >= 0 ? 'por encima' : 'pendiente'}` : 'Sin objetivo cargado'}</em></div></article>
       <article><span className="general-kpi-icon green"><TrendingUp size={20} /></span><div><small>Proyección lineal</small><strong>{report.projection == null ? 'Mes cerrado' : metric(report.projection, report.unit, true)}</strong><em>{report.projectedCompletion == null ? `${report.daysInMonth} días completos` : `${percent(report.projectedCompletion, 1)} del objetivo`}</em></div></article>
@@ -255,7 +255,7 @@ export function ReportsView({ data, onOpen, onOpenSeller, onOpenBrand }: Reports
 
     <details className="business-report-source-note">
       <summary><Database size={15} /> Información técnica del reporte</summary>
-      <div><strong>Fuentes separadas y auditables</strong><span><b>Resultado real:</b> {meta.sourceSystem}, empresa y sucursal 3, con cobertura al {new Intl.DateTimeFormat('es-AR').format(new Date(`${meta.maxDate}T12:00:00`))}. <b>Objetivos:</b> {meta.targetSource.label}, capturados el {new Intl.DateTimeFormat('es-AR').format(new Date(`${meta.targetSource.capturedAt}T12:00:00`))}.</span>{meta.unavailableDocumentCount > 0 && <small><Info size={13} /> {meta.unavailableDocumentCount} comprobantes fuente no estuvieron disponibles; la conciliación de kilos generales difiere 20 kg del archivo de referencia. Estratégicas y Autoservicio coinciden.</small>}</div>
+      <div><strong>Fuentes separadas y auditables</strong><span><b>Resultado real:</b> {meta.sourceSystem}, empresa y sucursal 3, con cobertura al {formatCalendarDate(meta.maxDate, {})}. <b>Objetivos:</b> {meta.targetSource.label}, capturados el {formatCalendarDate(meta.targetSource.capturedAt, {})}.</span>{meta.unavailableDocumentCount > 0 && <small><Info size={13} /> {meta.unavailableDocumentCount} comprobantes fuente no estuvieron disponibles; la conciliación de kilos generales difiere 20 kg del archivo de referencia. Estratégicas y Autoservicio coinciden.</small>}</div>
     </details>
   </div>;
 }

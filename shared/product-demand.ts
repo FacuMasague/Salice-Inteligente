@@ -1,3 +1,5 @@
+import type { EstimatedKiloDataStatus } from './models.js';
+
 export type DemandWindowDays = 30 | 90 | 180;
 export type DemandDimension = 'product' | 'brand' | 'family' | 'group';
 export type DemandTrend = 'accelerating' | 'stable' | 'declining' | 'new_observed' | 'no_demand' | 'insufficient_history';
@@ -36,7 +38,7 @@ export interface ProductDemandRow {
   previousRotationPer30Days: number;
   kiloRotationPer30Days: number;
   previousKiloRotationPer30Days: number;
-  kiloDataStatus: 'available' | 'estimated' | 'unavailable';
+  kiloDataStatus: 'available' | 'estimated' | 'partial' | 'unavailable';
   variationPercent: number | null;
   trend: DemandTrend;
   stability: DemandStability;
@@ -71,6 +73,8 @@ export interface ProductDemandPayload {
     previous: DemandPeriodMetrics;
     variationPercent: number | null;
     kiloVariationPercent: number | null;
+    kiloDataStatus: EstimatedKiloDataStatus;
+    previousKiloDataStatus: EstimatedKiloDataStatus;
     productsWithSales: number;
     productsWithKilos: number;
     productsWithoutKilos: number;

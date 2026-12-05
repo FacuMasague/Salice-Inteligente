@@ -15,10 +15,12 @@ import {
   type ProductPriceDetailPayload,
   type ProductPriceRow,
   type ProductPriceSnapshotPoint,
+  revalidateHistoryPricePerKg,
 } from '../shared/product-prices.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { listProductPriceSnapshots } from './operational-store.js';
 import { ReloadableReadonlyDatabase } from './reloadable-database.js';
+import { coverageDay } from './reporting-periods.js';
 
 interface RawPriceRow {
   productId: string;
@@ -100,7 +102,7 @@ export function buildProductPriceAnalysisFromDatabase(
   const windowDays = validWindows.has(requestedWindow) ? requestedWindow : 90;
   const meta = readMeta(database);
   const sourceMaxDate = meta.get('max_date') ?? snapshotAt.slice(0, 10);
-  const coverageFrom = meta.get('coverage_from') || meta.get('min_date') || '';
+  const coverageFrom = coverageDay(meta.get('coverage_from')) || coverageDay(meta.get('min_date'));
   if (!sourceMaxDate) throw new Error('La base comercial no declara una fecha máxima.');
   const ranges = demandPeriodRanges(sourceMaxDate, windowDays);
   const rawByProduct = new Map(rawEffectiveRows(database, ranges).map((row) => [String(row.productId), row]));
@@ -206,9 +208,12 @@ export function buildProductPriceDetailFromDatabase(
   query: Record<string, unknown> = {},
 ): ProductPriceDetailPayload {
   const analysis = buildProductPriceAnalysisFromDatabase(database, [product], history, snapshotAt, query);
-  const snapshotHistory = history.filter((point) => point.productId === product.id && point.snapshotAt <= snapshotAt)
+  const storedHistory = history.filter((point) => point.productId === product.id && point.snapshotAt <= snapshotAt)
     .sort((a, b) => a.snapshotAt.localeCompare(b.snapshotAt));
+  const snapshotHistory = storedHistory.map((point) => revalidateHistoryPricePerKg(point, product.contentKg));
   const warnings: string[] = [];
+  const superseded = snapshotHistory.filter((point) => point.pricePerKgStatus === 'previous_rule').length;
+  if (superseded) warnings.push(`${superseded} ${superseded === 1 ? 'observación histórica usó' : 'observaciones históricas usaron'} un contenido calculado con una regla anterior; su precio por kilo no se muestra. El precio por unidad se conserva.`);
   if (analysis.rows[0].pricePerKgStatus !== 'reliable') warnings.push(analysis.rows[0].pricePerKgExplanation);
   if (analysis.rows[0].snapshotCount < 2) warnings.push('Todavía no existen dos snapshots preservados para comparar el precio de referencia.');
   if (analysis.rows[0].currentEffective.price == null) warnings.push(`No hay ventas positivas utilizables en los últimos ${analysis.windowDays} días.`);

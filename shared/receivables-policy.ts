@@ -52,6 +52,15 @@ const addDays = (value: string, days: number) => {
   return result.toISOString().slice(0, 10);
 };
 
+/**
+ * Prioridad de revisión: 58% riesgo + 42% oportunidad, en puntos 0–100. Se
+ * calcula con enteros: 10 × 0,58 + 85 × 0,42 da 41,4999… en coma flotante y
+ * redondeaba a 41 en lugar de 42.
+ */
+export function reviewPriority(collectionRisk: number, commercialOpportunity: number) {
+  return Math.round(clamp((collectionRisk * 58 + commercialOpportunity * 42) / 100));
+}
+
 export function applyReceivablesPolicyToClient(client: Client, snapshotDate: string): Client | null {
   if (isExcludedReceivableClient(client.name, client.tradeName)) return null;
 
@@ -80,7 +89,7 @@ export function applyReceivablesPolicyToClient(client: Client, snapshotDate: str
     + (!client.accountEnabled ? 6 : 0),
   )) : 0;
   const visitPriority = client.active
-    ? Math.round(clamp(collectionRisk * .58 + client.commercialOpportunity * .42))
+    ? reviewPriority(collectionRisk, client.commercialOpportunity)
     : 0;
   const health: Health = collectionRisk >= 55 ? 'critical' : collectionRisk >= 25 ? 'attention' : 'healthy';
 

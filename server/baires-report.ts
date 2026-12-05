@@ -11,7 +11,7 @@ import type {
   BairesReportPayload,
 } from '../shared/models.js';
 import { decodeMultiFilter, normalizeMultiFilter } from '../shared/multi-filter.js';
-import { cutoffDate as dateAtCutoff, daysInclusive, includeReportingMonth, isoDate as iso, monthEnd, monthKey, monthStart, reportingDate, shiftedMonth as shiftMonth, utcDate } from './reporting-periods.js';
+import { coverageDay, cutoffDate as dateAtCutoff, daysInclusive, includeReportingMonth, isoDate as iso, monthEnd, monthKey, monthStart, reportingDate, shiftedMonth as shiftMonth, utcDate } from './reporting-periods.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { metricRatio as ratio, metricShare, metricVariation, readMovementMetrics } from './report-metrics.js';
 import { compileMovementUniverse, EXECUTABLE_UNIVERSES } from './report-universes.js';
@@ -213,7 +213,7 @@ export function getBairesReportMeta(): BairesReportMeta {
     available: true,
     sourceSystem: meta.get('source_system') ?? unavailable.sourceSystem,
     rowCount: Number(profile.rowCount ?? 0),
-    coverageFrom: meta.get('coverage_from') ?? minDate,
+    coverageFrom: coverageDay(meta.get('coverage_from')) || minDate,
     minDate,
     maxDate,
     reportingDate: reportDate,

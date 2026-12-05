@@ -8,7 +8,8 @@ import { importSnapshotNotes, mergeOperationalData } from './operational-store.j
 import { applyClientLocationQuality } from '../shared/client-location.js';
 import { isCommercialSellerIncluded } from '../shared/commercial-seller-scope.js';
 import { applyReceivablesPolicyToClients } from '../shared/receivables-policy.js';
-import { applyCatalogPricePositioning, resolveProductContentKg } from '../shared/product-vectors.js';
+import { applyCatalogPricePositioning } from '../shared/product-vectors.js';
+import { assessProductContent, validateDeliveryContent } from '../shared/product-content.js';
 import { referenceUnitPricePerKg } from '../shared/product-prices.js';
 import { productAvailableStock } from '../shared/product-stock.js';
 
@@ -89,13 +90,18 @@ export async function loadSnapshot(): Promise<DashboardData> {
       purchaseTotals.set(purchase.productId, current);
     }
   }
-  const products = applyCatalogPricePositioning(merged.products.map((product) => {
-    const contentKg = product.contentKg ?? resolveProductContentKg({
+  const positionedProducts = applyCatalogPricePositioning(merged.products.map((product) => {
+    // Revalidar también valores y NULL heredados: el antiguo fallback podía
+    // guardar peso corporal o reponerlo al cargar un snapshot anterior.
+    const content = assessProductContent({
       unit1: product.unit,
       unit2: product.inventory?.unit2,
       unit2PerUnit1: product.inventory?.unit2PerUnit1,
       descriptions: [product.name, product.description, product.pack],
+      sku: product.sku,
+      family: product.family,
     });
+    const contentKg = content.contentKg;
     const totals = purchaseTotals.get(product.id);
     const units90d = totals?.units ?? 0;
     const monthlyUnits = units90d / 3;
@@ -103,6 +109,7 @@ export async function loadSnapshot(): Promise<DashboardData> {
     return {
       ...product,
       contentKg,
+      contentEvidence: content.evidence,
       referencePricePerKg: referenceUnitPricePerKg(product.price, contentKg),
       units90d: Math.round(units90d * 100) / 100,
       monthlyUnits: Math.round(monthlyUnits * 100) / 100,
@@ -116,8 +123,13 @@ export async function loadSnapshot(): Promise<DashboardData> {
       kiloDataStatus: units90d <= 0 || contentKg ? 'estimated' as const : 'unavailable' as const,
     };
   }));
+  // La posición por precio es otra capa automática. Reaplicar las correcciones
+  // persistidas conserva la prioridad humana también después de ese cálculo.
+  const products = mergeOperationalData({ ...merged, products: positionedProducts }).products;
   const visibleClientIDs = new Set(locations.clients.map((client) => client.id));
-  const logisticsInvoices = merged.logistics.invoices.filter((invoice) => visibleClientIDs.has(invoice.clientId));
+  const logisticsInvoices = merged.logistics.invoices
+    .filter((invoice) => visibleClientIDs.has(invoice.clientId))
+    .map(validateDeliveryContent);
   const visibleInvoiceIDs = new Set(logisticsInvoices.map((invoice) => invoice.id));
   const logisticsSheets = merged.logistics.sheets
     .map((sheet) => ({ ...sheet, invoiceIds: sheet.invoiceIds.filter((id) => visibleInvoiceIDs.has(id)) }))

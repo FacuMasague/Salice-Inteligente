@@ -34,7 +34,7 @@ describeWithDatabase('Reporte Ventas - Comercial construido desde GESI', () => {
     expect(report!.difference).toBeCloseTo(report!.current.netAmount - report!.comparison.netAmount, 6);
     expect(report!.mix.reduce((sum, row) => sum + row.netAmount, 0)).toBeCloseTo(report!.current.netAmount, 4);
     expect(report!.mix.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(100, 6);
-    expect(report!.productGroupMix).toHaveLength(12);
+    expect(report!.productGroupMix).toHaveLength(13);
     expect(new Set(report!.productGroupMix.map((row) => row.label))).toEqual(new Set([...SPT_MAIN_PRODUCT_GROUPS, COMMERCIAL_PRODUCT_GROUP_REST_LABEL]));
     expect(report!.productGroupMix.map((row) => row.netAmount)).toEqual(
       [...report!.productGroupMix].map((row) => row.netAmount).sort((left, right) => right - left),

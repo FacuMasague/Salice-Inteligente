@@ -19,6 +19,8 @@ import {
 } from '../shared/product-demand.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { ReloadableReadonlyDatabase } from './reloadable-database.js';
+import { estimatedKiloStatus } from '../shared/product-content.js';
+import { coverageDay } from './reporting-periods.js';
 
 type CatalogProduct = Pick<Product, 'id' | 'sku' | 'name' | 'brand' | 'family' | 'group' | 'line' | 'masterStatus' | 'commercialStatus' | 'stock' | 'contentKg'>;
 
@@ -162,7 +164,7 @@ export function buildProductDemandAnalysisFromDatabase(database: DatabaseSync, p
   const { windowDays, dimension, filters, options } = parseParameters(query, products);
   const meta = readMeta(database);
   const sourceMaxDate = meta.get('max_date') ?? '';
-  const coverageFrom = meta.get('coverage_from') || meta.get('min_date') || '';
+  const coverageFrom = coverageDay(meta.get('coverage_from')) || coverageDay(meta.get('min_date'));
   if (!sourceMaxDate) throw new Error('La base comercial no declara una fecha máxima.');
   const ranges = demandPeriodRanges(sourceMaxDate, windowDays);
   const historyStatus = demandHistoryStatus(coverageFrom, ranges);
@@ -248,7 +250,11 @@ export function buildProductDemandAnalysisFromDatabase(database: DatabaseSync, p
       previousRotationPer30Days: round(previous.units / windowDays * 30),
       kiloRotationPer30Days: round(current.kilos / windowDays * 30),
       previousKiloRotationPer30Days: round(previous.kilos / windowDays * 30),
-      kiloDataStatus: current.units <= 0 || Number(raw?.currentMissingKiloProducts ?? 0) === 0 ? 'estimated' : 'unavailable',
+      // Una marca o rubro con parte de sus productos sin conversión muestra el
+      // subtotal calculable como parcial, igual que el análisis de Marcas.
+      kiloDataStatus: current.units <= 0 || Number(raw?.currentMissingKiloProducts ?? 0) === 0
+        ? 'estimated'
+        : current.kilos > 0 ? 'partial' : 'unavailable',
       variationPercent: variationPercent == null ? null : round(variationPercent, 1),
       trend,
       stability: stabilityResult.status,
@@ -269,6 +275,9 @@ export function buildProductDemandAnalysisFromDatabase(database: DatabaseSync, p
   const current = summaryMetrics(database, ranges.current.from, ranges.current.through, visibleProducts);
   const previous = summaryMetrics(database, ranges.previous.from, ranges.previous.through, visibleProducts);
   const coverage = kiloCoverage(database, ranges.current.from, ranges.current.through, visibleProducts);
+  const previousCoverage = kiloCoverage(database, ranges.previous.from, ranges.previous.through, visibleProducts);
+  const kiloDataStatus = estimatedKiloStatus(coverage.productsWithKilos, coverage.productsWithoutKilos);
+  const previousKiloDataStatus = estimatedKiloStatus(previousCoverage.productsWithKilos, previousCoverage.productsWithoutKilos);
 
   return {
     generatedAt: new Date().toISOString(),
@@ -286,7 +295,10 @@ export function buildProductDemandAnalysisFromDatabase(database: DatabaseSync, p
       current,
       previous,
       variationPercent: previous.units > 0 ? round((current.units - previous.units) / previous.units * 100, 1) : null,
-      kiloVariationPercent: previous.kilos > 0 ? round((current.kilos - previous.kilos) / previous.kilos * 100, 1) : null,
+      kiloVariationPercent: kiloDataStatus === 'estimated' && previousKiloDataStatus === 'estimated' && previous.kilos > 0
+        ? round((current.kilos - previous.kilos) / previous.kilos * 100, 1) : null,
+      kiloDataStatus,
+      previousKiloDataStatus,
       ...coverage,
       accelerating: rows.filter((row) => row.trend === 'accelerating').length,
       declining: rows.filter((row) => row.trend === 'declining').length,
@@ -298,7 +310,7 @@ export function buildProductDemandAnalysisFromDatabase(database: DatabaseSync, p
       return priority(b) - priority(a) || Math.abs(b.variationPercent ?? 0) - Math.abs(a.variationPercent ?? 0) || b.current.units - a.current.units || a.label.localeCompare(b.label, 'es');
     }),
     rules: {
-      demand: 'Las unidades U1 provienen de facturas con detalle GESI. Los kilos se estiman como unidades vendidas × contenido neto por U1; sin una presentación convertible, el producto queda fuera del total de kilos.',
+      demand: 'Las unidades U1 provienen de facturas con detalle GESI. Los kilos son el subtotal estimado de unidades vendidas × contenido reconocido por U1. Sin conversión, unidades y ventas permanecen incluidas y la masa es desconocida; no se comparan subtotales incompletos de kilos.',
       comparison: `Los ${windowDays} días terminados el ${sourceMaxDate} contra los ${windowDays} días inmediatamente anteriores.`,
       acceleration: 'Aceleración desde +20%; caída desde -20%; el intervalo intermedio se considera estable.',
       stability: `Coeficiente de variación sobre tres subperíodos de ${segmentDays} días: estable hasta 0,35; variable hasta 0,75; luego intermitente.`,

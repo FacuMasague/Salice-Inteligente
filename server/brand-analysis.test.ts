@@ -51,4 +51,17 @@ describe('participación comercial por marca', () => {
     expect(result.unavailableDocumentCount).toBe(2);
     expect(result.productsWithoutKiloConversion).toBe(0);
   });
+
+  it('distingue el subtotal conocido de la masa desconocida sin perder dinero ni unidades', () => {
+    const result = buildBrandAnalysisFromDatabase(database, [
+      { id: 'A', contentKg: 2 }, { id: 'B', contentKg: null }, { id: 'X', contentKg: null },
+    ]);
+    expect(result.totals).toMatchObject({ netAmount: 1_400, units: 14, buyers: 3, kilos: 16, kiloDataStatus: 'partial' });
+    expect(result.productsWithoutKiloConversion).toBe(2);
+    expect(result.brands.find((row) => row.name === 'Marca A')).toMatchObject({ kilos: 16, kiloDataStatus: 'estimated' });
+    expect(result.brands.find((row) => row.name === 'Marca B')).toMatchObject({
+      netAmount: 500, units: 5, kiloDataStatus: 'unavailable', kiloSharePercent: null,
+      products: [expect.objectContaining({ productId: 'B', kiloDataStatus: 'unavailable' })],
+    });
+  });
 });

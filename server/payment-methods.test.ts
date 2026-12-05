@@ -53,6 +53,8 @@ describe('forma de pago documental', () => {
     const client = normalizeCapture(capture()).clients[0];
     expect(client.sales90d).toBe(25_000);
     expect(client.salesDelta).toBe(150);
+    // Misma cantidad de fechas que sales90d (22/04–20/07 = 90): 21/01–21/04.
+    expect(client.previousSalesEqualWindow).toBe(10_000);
   });
 
   it('separa existencia física, pedidos comprometidos y disponibilidad del almacén 2', () => {
@@ -279,6 +281,10 @@ describe('forma de pago documental', () => {
     expect(logistics.invoices[0]).toMatchObject({ assignmentStatus: 'unknown', sheet: null });
     raw.unassignedDeliveryDocuments = [raw.invoices[0]];
     expect(normalizeCapture(raw).logistics.invoices[0].assignmentStatus).toBe('unassigned');
+    // H10: una lista derivada por diferencia (endpoint rechazado) no confirma ausencia de foja.
+    raw.captureMeta.optionalEndpointWarnings = ['Comprobantes sin foja: el endpoint específico fue rechazado; se derivaron 1 factura(s).'];
+    expect(normalizeCapture(raw).logistics.invoices[0].assignmentStatus).toBe('unknown');
+    raw.captureMeta.optionalEndpointWarnings = [];
     raw.deliverySheets.push({ ...sheet, fojaID: 100 });
     logistics = normalizeCapture(raw).logistics;
     expect(logistics.invoices[0]).toMatchObject({ assignmentStatus: 'open_sheet', sheet: { id: 100 } });
@@ -317,7 +323,28 @@ describe('forma de pago documental', () => {
     const normalized = normalizeCapture(raw);
     expect(normalized.products[0]).toMatchObject({ contentKg: null, kilos90d: 0, kiloDataStatus: 'unavailable' });
     expect(normalized.logistics.invoices.find((invoice) => invoice.number.includes('00000123')))
-      .toMatchObject({ kilos: 0, kiloDataStatus: 'unavailable' });
+      .toMatchObject({ kilos: undefined, kiloDataStatus: 'unavailable', kiloCalculationVersion: 'net-content-3' });
+  });
+
+  it('no convierte peso corporal ni publica como total una carga con contenido parcial', () => {
+    const raw = capture();
+    raw.captureMeta.logisticsFrom = '2026-06-01';
+    raw.products = [
+      { productoID: 'DRUG', estado: 'A', descripcion: 'POWER GOLD x1comp. (1MES) 20 a 40 Kg.', unidad1: 'UN', unidad2: 'KG', unidad2XUnidad1: 40 },
+      { productoID: 'FOOD', estado: 'A', descripcion: 'Alimento perro adulto 15 kg', unidad1: 'UN' },
+    ];
+    const drugLine = { tipoDeItem: 'P', codigoDeItem: 'DRUG', cantidadU1: 2, cantidadU2: 80, importeTotalNeto: 10_000 };
+    const foodLine = { tipoDeItem: 'P', codigoDeItem: 'FOOD', cantidadU1: 3, cantidadU2: 45, importeTotalNeto: 15_000 };
+    raw.invoices[0].detalleItems = [drugLine, foodLine];
+    const partial = normalizeCapture(raw);
+    expect(partial.products.find((product) => product.id === 'DRUG')).toMatchObject({ contentKg: null, units90d: 2, kiloDataStatus: 'unavailable', contentEvidence: { status: 'ambiguous' } });
+    expect(partial.logistics.invoices.find((invoice) => invoice.number.includes('00000123')))
+      .toMatchObject({ amount: 25_000, kilos: undefined, kiloDataStatus: 'unavailable', kiloCalculationVersion: 'net-content-3' });
+    expect(drugLine).toMatchObject({ cantidadU1: 2, cantidadU2: 80, importeTotalNeto: 10_000 });
+    raw.invoices[0].detalleItems = [foodLine];
+    const complete = normalizeCapture(raw);
+    expect(complete.logistics.invoices.find((invoice) => invoice.number.includes('00000123')))
+      .toMatchObject({ kilos: 45, kiloDataStatus: 'estimated', kiloCalculationVersion: 'net-content-3' });
   });
 
   it('usa como tipo de cliente el maestro TiposDeCliente de GESI', () => {

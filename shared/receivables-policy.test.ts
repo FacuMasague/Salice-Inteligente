@@ -5,6 +5,7 @@ import {
   isActionableReceivableAmount,
   isExcludedReceivableClient,
   isReceivableSeller,
+  reviewPriority,
 } from './receivables-policy';
 
 describe('política de cartera v0.10.9', () => {
@@ -34,5 +35,15 @@ describe('política de cartera v0.10.9', () => {
     expect(isReceivableSeller('gonzalo russian')).toBe(true);
     expect(isReceivableSeller('Administración')).toBe(false);
     expect(isReceivableSeller('Reventas')).toBe(false);
+  });
+});
+
+describe('prioridad de revisión (H11)', () => {
+  it('redondea exactamente los medios puntos de 58% riesgo + 42% oportunidad', () => {
+    expect(reviewPriority(10, 85)).toBe(42);
+    expect(reviewPriority(35, 10)).toBe(25);
+    expect(reviewPriority(0, 0)).toBe(0);
+    expect(reviewPriority(100, 100)).toBe(100);
+    expect(reviewPriority(57, 30)).toBe(46);
   });
 });

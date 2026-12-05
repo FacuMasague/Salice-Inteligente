@@ -48,7 +48,7 @@ export function BrandPanel({ brand, products, onClose, onOpenProduct }: {
       {error && <div className="demand-coverage-note attention"><Info size={17} /><div><strong>No se pudo abrir el análisis comercial</strong><span>{error}</span></div></div>}
       <div className="brand-panel-kpis">
         <article><TrendingUp size={18} /><span>Facturación neta</span><strong>{commercial ? money(commercial.netAmount) : analysis ? money(0) : '—'}</strong><small>{commercial ? `${number(commercial.salesSharePercent, 2)}% del total` : analysis ? 'Sin ventas detalladas en 90 días' : 'Esperando datos'}</small></article>
-        <article><PackageCheck size={18} /><span>Kilos netos estimados</span><strong>{commercial ? `${number(commercial.kilos, 2)} kg` : analysis ? '0 kg' : '—'}</strong><small>{commercial ? `${number(commercial.kiloSharePercent, 2)}% del total` : analysis ? 'Sin volumen atribuible en 90 días' : 'Esperando datos'}</small></article>
+        <article><PackageCheck size={18} /><span>Subtotal de kilos estimados</span><strong>{commercial ? commercial.kiloDataStatus === 'unavailable' ? 'Sin conversión' : `${number(commercial.kilos, 2)} kg` : analysis ? 'Sin detalle' : '—'}</strong><small>{commercial?.kiloSharePercent != null ? `${number(commercial.kiloSharePercent, 2)}% de los kilos calculables` : analysis ? 'Sin base calculable en kilos' : 'Esperando datos'}</small></article>
         <article><Boxes size={18} /><span>Productos</span><strong>{number(catalogProducts.length)}</strong><small>{number(catalogProducts.filter((product) => product.commercialStatus === 'commercializable').length)} comercializables</small></article>
         <article><Warehouse size={18} /><span>{physicalStockCertified ? 'Existencia física' : 'Disponibilidad'}</span><strong>{number(inventoryTotal)}</strong><small>{physicalStockCertified ? 'almacén 2 · antes de pedidos pendientes' : 'paquete anterior · disponible para vender'}</small></article>
       </div>
@@ -59,7 +59,7 @@ export function BrandPanel({ brand, products, onClose, onOpenProduct }: {
             const metrics = commercialByProduct.get(product.id);
             return <button key={product.id} onClick={() => onOpenProduct(product)}>
               <span><strong>{product.name}</strong><small>{product.sku} · {product.family} · {hasWarehousePhysicalStock(product) ? `almacén ${number(productWarehouseStock(product))} · ` : ''}disponible {number(productAvailableStock(product))}</small></span>
-              <span><strong>{metrics ? money(metrics.netAmount, true) : 'Sin venta'}</strong><small>{metrics ? `${number(metrics.kilos, 2)} kg · ${number(metrics.buyers)} compradores` : '90 días'}</small></span>
+              <span><strong>{metrics ? money(metrics.netAmount, true) : 'Sin venta'}</strong><small>{metrics ? `${metrics.kiloDataStatus === 'unavailable' ? 'Sin conversión a kg' : `${number(metrics.kilos, 2)} kg estimados`} · ${number(metrics.buyers)} compradores` : '90 días'}</small></span>
               <ChevronRight size={16} />
             </button>;
           })}

@@ -31,9 +31,12 @@ import {
   type AiQualityCandidate,
 } from './ai-quality.js';
 import { AiStore, emptyUsage } from './ai-store.js';
+import type { DashboardData } from '../shared/models.js';
 
 interface EnrichmentInput {
   snapshot: unknown;
+  /** Carga los datos publicados por el servidor; ver createAiFunctionDefinitions. */
+  servedSnapshot?: () => Promise<DashboardData>;
   snapshotAt: string;
   bundleId: string | null;
   trigger: AiRunTrigger;
@@ -103,6 +106,7 @@ export async function runAiEnrichment(input: EnrichmentInput) {
   const definitions = input.definitions ?? createAiFunctionDefinitions({
     store,
     snapshotAt: input.snapshotAt,
+    servedSnapshot: input.servedSnapshot,
   });
   if (input.resume) store.recoverInterruptedRuns();
   const runId = store.startRun({ snapshotAt: input.snapshotAt, bundleId: input.bundleId, trigger: input.trigger });

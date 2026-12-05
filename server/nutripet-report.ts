@@ -12,7 +12,7 @@ import type {
   NutriPetReportPayload,
 } from '../shared/models.js';
 import { decodeMultiFilter, normalizeMultiFilter } from '../shared/multi-filter.js';
-import { cutoffDate as dateAtCutoff, daysInclusive, includeReportingMonth, isoDate as iso, monthEnd, monthKey, monthStart, reportingDate, shiftedMonth as shiftMonth, utcDate } from './reporting-periods.js';
+import { coverageDay, cutoffDate as dateAtCutoff, daysInclusive, includeReportingMonth, isoDate as iso, monthEnd, monthKey, monthStart, reportingDate, shiftedMonth as shiftMonth, utcDate } from './reporting-periods.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { metricRatio as ratio, metricShare, metricVariation, readMovementMetrics } from './report-metrics.js';
 import { compileMovementUniverse, EXECUTABLE_UNIVERSES } from './report-universes.js';
@@ -177,7 +177,7 @@ function brandRows(value: DatabaseSync, filters: NutriPetFilters, start: string,
       previousYearKilos,
       variation: metricVariation(kilos, previousYearKilos),
     };
-  }).filter((row) => Math.abs(row.kilos) > 0.0001).sort((a, b) => b.kilos - a.kilos);
+  }).filter((row) => Math.abs(row.kilos) > 0.0001 || row.units !== 0 || row.netAmount !== 0).sort((a, b) => b.kilos - a.kilos);
 }
 
 function productRows(value: DatabaseSync, filters: NutriPetFilters, start: string, end: string): NutriPetProductRow[] {
@@ -200,7 +200,7 @@ function productRows(value: DatabaseSync, filters: NutriPetFilters, start: strin
     units: Number(row.units),
     netAmount: Number(row.netAmount),
     share: metricShare(Number(row.kilos), total),
-  })).filter((row) => Math.abs(row.kilos) > 0.0001);
+  })).filter((row) => Math.abs(row.kilos) > 0.0001 || row.units !== 0 || row.netAmount !== 0);
 }
 
 export function getNutriPetReportPath() {
@@ -245,7 +245,7 @@ export function getNutriPetReportMeta(): NutriPetReportMeta {
     available: true,
     sourceSystem: meta.get('source_system') ?? unavailable.sourceSystem,
     rowCount: Number(profile.rowCount ?? 0),
-    coverageFrom: meta.get('coverage_from') ?? minDate,
+    coverageFrom: coverageDay(meta.get('coverage_from')) || minDate,
     minDate,
     maxDate,
     reportingDate: reportDate,

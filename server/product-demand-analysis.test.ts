@@ -35,6 +35,15 @@ describe('análisis de demanda y rotación', () => {
 
   afterEach(() => database.close());
 
+  it('rotula como parcial una marca con productos sin conversión y conserva sus kilos calculables', () => {
+    const mixed = products.map((product) => product.id === 'B' ? { ...product, contentKg: null } : product);
+    const result = buildProductDemandAnalysisFromDatabase(database, mixed, { window: '30', dimension: 'brand' });
+    const brand = result.rows.find((row) => row.label === 'Marca 1')!;
+    expect(brand.kiloDataStatus).toBe('partial');
+    expect(brand.current.kilos).toBe(30);
+    expect(result.rows.find((row) => row.label === 'Marca 2')?.kiloDataStatus).toBe('unavailable');
+  });
+
   it('compara períodos equivalentes, compradores y estabilidad por producto', () => {
     const result = buildProductDemandAnalysisFromDatabase(database, products, { window: '30', dimension: 'product' });
     const a = result.rows.find((row) => row.id === 'A')!;
@@ -98,6 +107,13 @@ describe('análisis de demanda y rotación', () => {
     const result = buildProductDemandAnalysisFromDatabase(database, products, { window: '30', dimension: 'product', brand: 'Marca 2' });
     expect(result.rows.find((row) => row.id === 'C')).toMatchObject({ kiloDataStatus: 'unavailable', current: { units: 3, kilos: 0 } });
     expect(result.summary).toMatchObject({ productsWithSales: 1, productsWithKilos: 0, productsWithoutKilos: 1 });
+  });
+
+  it('no compara subtotales de kilos cuando falta conversión en uno de los períodos', () => {
+    const partial = buildProductDemandAnalysisFromDatabase(database, products, { window: '30', dimension: 'product' });
+    expect(partial.summary).toMatchObject({ kiloDataStatus: 'partial', previousKiloDataStatus: 'estimated', kiloVariationPercent: null });
+    const unknown = buildProductDemandAnalysisFromDatabase(database, products, { window: '30', dimension: 'product', brand: 'Marca 2' });
+    expect(unknown.summary).toMatchObject({ kiloDataStatus: 'unavailable', current: { units: 3, sales: 300, buyers: 1 } });
   });
 
   it.each([30, 90, 180] as const)('resuelve una ventana temporal de %i días', (window) => {

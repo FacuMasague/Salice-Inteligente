@@ -1,6 +1,6 @@
 import type { AiFunctionKey, AiQualityStatus } from '../shared/ai.js';
 
-export const AI_QUALITY_CHECK_VERSION = 3;
+export const AI_QUALITY_CHECK_VERSION = 4;
 
 export interface AiQualityAuditResult {
   status: AiQualityStatus;
@@ -116,6 +116,78 @@ function numericClaims(text: string) {
   return values;
 }
 
+const SCORE_WORDS = /riesgo|oportunidad|prioridad|puntaje|score|risk|opportunit|priority/i;
+const PERCENT_WORDS = /percent|porcentaje|variaci|delta|share|proporci|participaci|cumplimiento|completion/i;
+// Conteos («clientes con riesgo desde 70») no son puntajes.
+const COUNT_WORDS = /client|count|cantidad/i;
+
+/** Valores de puntajes 0–100 y de porcentajes reales presentes en la evidencia. */
+function scoreAndPercentValues(value: unknown, scores: number[] = [], percents: number[] = [], key = '') {
+  if (Array.isArray(value)) {
+    value.forEach((item) => scoreAndPercentValues(item, scores, percents, key));
+  } else if (value && typeof value === 'object') {
+    const item = value as Record<string, unknown>;
+    const label = `${typeof item.label === 'string' ? item.label : ''} ${typeof item.id === 'string' ? item.id : ''} ${typeof item.unit === 'string' ? item.unit : ''}`;
+    if (typeof item.value === 'number') {
+      const counted = COUNT_WORDS.test(typeof item.label === 'string' ? item.label : '');
+      if (SCORE_WORDS.test(label) && !PERCENT_WORDS.test(label) && !counted && item.unit !== '%') scores.push(item.value);
+      if (PERCENT_WORDS.test(label) || item.unit === '%') percents.push(item.value);
+    }
+    Object.entries(item).forEach(([childKey, child]) => {
+      if (childKey === 'value' && typeof child === 'number') return;
+      if (typeof child === 'number') {
+        if (SCORE_WORDS.test(childKey) && !PERCENT_WORDS.test(childKey) && !COUNT_WORDS.test(childKey)) scores.push(child);
+        if (PERCENT_WORDS.test(childKey)) percents.push(child);
+      } else scoreAndPercentValues(child, scores, percents, childKey);
+    });
+  }
+  return { scores, percents };
+}
+
+/**
+ * Un puntaje de 0 a 100 no es una probabilidad: «riesgo 57%» presenta un
+ * puntaje como porcentaje. Se bloquea cuando el número junto a la palabra del
+ * puntaje coincide con un puntaje de la evidencia y con ningún porcentaje real.
+ */
+function scoresWrittenAsPercent(outputText: string, evidence: unknown) {
+  const { scores, percents } = scoreAndPercentValues(evidence);
+  if (!scores.length) return [];
+  // Porcentajes reales escritos en la evidencia («63% de 40 clientes comparables»).
+  for (const match of collectStrings(evidence).join(' ').matchAll(/([−-]?\d+(?:[.,]\d+)?)\s*%/g)) {
+    percents.push(Number(match[1].replace('−', '-').replace(',', '.')));
+  }
+  const matches = [
+    ...outputText.matchAll(/(riesgo|oportunidad|prioridad|puntaje)[^.;%\d]{0,45}?(\d+(?:[.,]\d+)?)\s*%/gi),
+    ...outputText.matchAll(/(\d+(?:[.,]\d+)?)\s*%\s*(?:de\s+)?(riesgo|oportunidad|prioridad|puntaje)/gi),
+  ];
+  const issues: string[] = [];
+  for (const match of matches) {
+    const raw = /\d/.test(match[2] ?? '') ? match[2] : match[1];
+    const number = Number(raw.replace(',', '.'));
+    const isScore = scores.some((score) => Math.abs(score - number) < 0.5);
+    // El texto dice «cayeron 44%» y la evidencia guarda −44: se compara sin signo.
+    const isPercent = percents.some((percent) => Math.abs(Math.abs(percent) - number) < 0.011);
+    if (isScore && !isPercent) issues.push(`Puntaje expresado como porcentaje: «${match[0].trim()}». Los puntajes 0–100 no son probabilidades.`);
+  }
+  return issues;
+}
+
+// «2.818.578» son miles, no decimales: con dos o más grupos de tres no hay duda.
+const figureValues = (figure: string) => (/^\d{1,3}([.,]\d{3}){2,}$/.test(figure) ? [Number(figure.replace(/[.,]/g, ''))] : parseLocalizedNumbers(figure));
+const numbersInText = (value: string) => [...value.matchAll(/\d(?:[\d.,]*\d)?/g)].flatMap((match) => figureValues(match[0]));
+
+/**
+ * Comprueba que toda cifra de un texto ya generado (montos, porcentajes, días,
+ * cantidades) siga presente en la evidencia actual, salvo redondeo a enteros.
+ */
+export function citedFiguresSupported(output: unknown, evidence: unknown) {
+  const available = [...collectNumbers(evidence), ...numbersInText(collectStrings(evidence).join(' '))].map(Math.abs);
+  return collectStrings(output).every((text) => {
+    const cited = [...text.matchAll(/\d(?:[\d.,]*\d)?/g)];
+    return cited.every((match) => figureValues(match[0]).some((value) => available.some((candidate) => Math.abs(candidate - value) <= 1)));
+  });
+}
+
 function hasComparableEvidence(evidence: unknown) {
   const serialized = JSON.stringify(evidence).toLocaleLowerCase('es');
   return /compar|anterior|variación|diferencia|objetivo|previous|comparison/.test(serialized);
@@ -151,6 +223,8 @@ export function auditAiOutput(input: Omit<AiQualityCandidate, 'artifactId'>): Ai
     ));
     if (!supported) blocking.push(`Cifra sin respaldo numérico en la evidencia: ${numeric.value}${numeric.percentage ? '%' : ''}.`);
   }
+
+  blocking.push(...scoresWrittenAsPercent(outputText, input.evidence));
 
   const evidenceRecord = record(input.evidence);
   if (input.functionKey === 'report_narrative' && Object.hasOwn(evidenceRecord, 'reportId')) {

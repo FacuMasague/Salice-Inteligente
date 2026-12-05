@@ -187,7 +187,7 @@ function clientRows(value: DatabaseSync, filters: PendingBalanceFilters, asOfDat
       sellerOutstanding.set(document.seller, (sellerOutstanding.get(document.seller) ?? 0) + Number(document.outstanding));
     }
     const seller = [...sellerOutstanding]
-      .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], 'es'))[0]?.[0] ?? row.seller;
+      .sort((left, right) => Math.round(right[1] * 100) - Math.round(left[1] * 100) || left[0].localeCompare(right[0], 'es'))[0]?.[0] ?? row.seller;
     const overdue = documents.filter((document) => document.due_at < asOfDate);
     const pendingBalance = documents.reduce((sum, document) => sum + Number(document.outstanding), 0);
     const overdueBalance = overdue.reduce((sum, document) => sum + Number(document.outstanding), 0);

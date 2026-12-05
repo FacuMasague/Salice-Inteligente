@@ -166,7 +166,7 @@ export function ExecutiveSummary({
 
         <Card title="Facturas y fojas" eyebrow="Estado documental" icon={<Truck size={19} />} tone="green" context={summary.logistics.context} onOpen={() => onOpen(summary.logistics.context.destination)}>
           <div className="executive-logistics-values">
-            <span><strong>{number(summary.logistics.unassigned)}</strong><small>sin foja</small></span>
+            <span><strong>{number(summary.logistics.unassigned + summary.logistics.unknown)}</strong><small>sin foja confirmada</small></span>
             <span><strong>{number(summary.logistics.openSheet)}</strong><small>foja abierta</small></span>
             <span><strong>{number(summary.logistics.closedSheet)}</strong><small>foja cerrada</small></span>
           </div>

@@ -15,9 +15,9 @@ describe('enrutamiento y costo de IA v1.3', () => {
       product_vectorization: { model: 'gpt-5.6-terra', effort: 'medium', promptVersion: 2 },
       report_narrative: { model: 'gpt-5.6-terra', effort: 'low', promptVersion: 4 },
       executive_summary: { model: 'gpt-5.6-sol', effort: 'low', promptVersion: 4 },
-      commercial_inbox_explanation: { model: 'gpt-5.6-luna', effort: 'low', promptVersion: 5 },
+      commercial_inbox_explanation: { model: 'gpt-5.6-luna', effort: 'low', promptVersion: 6 },
       seller_summary: { model: 'gpt-5.6-luna', effort: 'low', promptVersion: 6 },
-      commercial_daily_brief: { model: 'gpt-5.6-terra', effort: 'low', promptVersion: 2 },
+      commercial_daily_brief: { model: 'gpt-5.6-terra', effort: 'low', promptVersion: 3 },
       product_demand_brief: { model: 'gpt-5.6-terra', effort: 'low', promptVersion: 1 },
     });
   });

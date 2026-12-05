@@ -9,6 +9,7 @@ export const SPT_MAIN_PRODUCT_GROUPS = [
   'CanCat',
   'Lokal',
   'Nutri Pet',
+  'Nutrición Profesional',
   'Patagonia Pet',
   'Pet Nutrition',
   'Sanicat',

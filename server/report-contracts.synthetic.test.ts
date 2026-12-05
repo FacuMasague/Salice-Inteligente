@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
 import { SPT_MAIN_PRODUCT_GROUPS } from './report-product-groups';
 import { createSyntheticReportFixture } from './test-support/report-fixtures';
 
@@ -67,7 +68,7 @@ describe('contratos de reportes sobre un fixture sintético estable', () => {
     expect(report?.current.netAmount).toBe(8_200);
     expect(report?.difference).toBeCloseTo((report?.current.netAmount ?? 0) - (report?.comparison.netAmount ?? 0), 6);
     expect(report?.mix.reduce((sum, row) => sum + row.netAmount, 0)).toBeCloseTo(report?.current.netAmount ?? 0, 6);
-    expect(report?.productGroupMix).toHaveLength(12);
+    expect(report?.productGroupMix).toHaveLength(13);
     expect(new Set(report?.productGroupMix.map((row) => row.label))).toEqual(new Set([...SPT_MAIN_PRODUCT_GROUPS, 'Resto de la facturación']));
     expect(report?.productGroupMix.map((row) => row.netAmount)).toEqual(
       [...(report?.productGroupMix ?? [])].map((row) => row.netAmount).sort((left, right) => right - left),
@@ -89,6 +90,49 @@ describe('contratos de reportes sobre un fixture sintético estable', () => {
     expect(report?.previousMonth.kilos).toBe(5);
     expect(report?.previousYear.kilos).toBe(3);
     expect(report?.products.reduce((sum, row) => sum + row.kilos, 0)).toBe(7);
+  });
+
+  it('conserva ajustes sin kilos en productos, marcas y exportación NutriPet', async () => {
+    const database = new DatabaseSync(fixture.commercial);
+    const template = database.prepare("SELECT * FROM movements WHERE product_id = 'NUTRI' AND sale_date = '2026-07-15'").get()!;
+    const columns = Object.keys(template);
+    const insert = database.prepare(`INSERT INTO movements (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+    const adjustments = [
+      { product_id: 'ADJUSTMENT', brand: 'Ajustes', units: 2, net_amount: -25, source_kind: 'invoice' },
+      { product_id: 'CREDIT-ONLY', brand: 'Ajustes', units: 0, net_amount: -5, source_kind: 'credit_note' },
+      { product_id: 'UNITS-ONLY', brand: 'Unidades', units: 3, net_amount: 0, source_kind: 'invoice' },
+    ];
+    try {
+      adjustments.forEach((adjustment, index) => {
+        const row = { ...template, ...adjustment, kilos: 0, product_name: adjustment.product_id, source_document_key: `nutripet-zero-kilos:${index}` };
+        insert.run(...columns.map((column) => row[column as keyof typeof row] ?? template[column]));
+      });
+      const input = { year: '2026', month: '07' };
+      const report = reports.nutripet.buildNutriPetReport(input)!;
+      expect(report.current).toMatchObject({ kilos: 7, units: 12, netAmount: 670 });
+      expect(report.products).toEqual(expect.arrayContaining([
+        expect.objectContaining({ productId: 'ADJUSTMENT', kilos: 0, units: 2, netAmount: -25 }),
+        expect.objectContaining({ productId: 'CREDIT-ONLY', kilos: 0, units: 0, netAmount: -5 }),
+        expect.objectContaining({ productId: 'UNITS-ONLY', kilos: 0, units: 3, netAmount: 0 }),
+      ]));
+      expect(report.brands).toEqual(expect.arrayContaining([
+        expect.objectContaining({ brand: 'Ajustes', kilos: 0, units: 2, netAmount: -30 }),
+        expect.objectContaining({ brand: 'Unidades', kilos: 0, units: 3, netAmount: 0 }),
+      ]));
+      for (const rows of [report.products, report.brands]) {
+        expect(rows.reduce((sum, row) => sum + row.units, 0)).toBe(report.current.units);
+        expect(rows.reduce((sum, row) => sum + row.netAmount, 0)).toBe(report.current.netAmount);
+      }
+      const { createReportExportWorkbook } = await import('./report-exports');
+      const { workbook } = createReportExportWorkbook('nutripet', input);
+      const products = workbook.getWorksheet('Productos')!;
+      const adjustment = products.getRows(2, products.rowCount - 1)!.find((row) => row.getCell(1).value === 'ADJUSTMENT');
+      expect(adjustment).toBeDefined();
+      expect(adjustment!.values).toEqual(expect.arrayContaining([0, 2, -25]));
+    } finally {
+      database.prepare("DELETE FROM movements WHERE source_document_key LIKE 'nutripet-zero-kilos:%'").run();
+      database.close();
+    }
   });
 
   it('separa segmentos Baires y conserva el signo de notas de crédito', () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDemoSnapshot } from '../../server/data/demo-snapshot';
 import type { NotificationItem } from '../../shared/models';
+import { lastMonthWindows, withinWindow } from '../../shared/last-month-window';
 import { buildHomeSummary, parseRecentHomeViews, rememberRecentHomeView } from './home-summary';
 
 describe('resumen de Inicio', () => {
@@ -23,6 +24,19 @@ describe('resumen de Inicio', () => {
     expect(summary.collectionItems.map((item) => item.id)).toEqual(['risk']);
     expect(summary.overdueInvoices.length).toBeGreaterThan(0);
     expect(summary.overdueAmount).toBe(eligible.invoices.filter((invoice) => invoice.status === 'overdue').reduce((sum, invoice) => sum + invoice.outstanding, 0));
+  });
+
+  it('compara el último mes con el mes anterior hasta el mismo día (05/11)', () => {
+    const data = createDemoSnapshot();
+    data.meta.generatedAt = '2026-11-05T18:00:00.000Z';
+    data.clients = data.clients.map((client) => client.active ? { ...client, salesLastMonth: 300, previousSalesLastMonth: 200 } : client);
+    const summary = buildHomeSummary(data, []);
+    expect(summary.portfolioLastMonth).toBe(300 * data.clients.filter((client) => client.active).length);
+    expect(summary.portfolioDelta).toBe(50);
+    expect(summary.portfolioMonthWindows).toEqual({ current: { from: '2026-10-06', through: '2026-11-05' }, previous: { from: '2026-09-06', through: '2026-10-05' } });
+    // Un snapshot previo suma las compras del último mes y no compara.
+    const legacy = createDemoSnapshot();
+    expect(buildHomeSummary(legacy, []).portfolioDelta).toBeNull();
   });
 
   it('limita la lista prioritaria sin modificar el orden recibido', () => {
@@ -50,10 +64,12 @@ describe('resumen de Inicio', () => {
     const summary = buildHomeSummary(data, []);
 
     expect(summary.activeClients).toHaveLength(activeClients.length);
-    expect(summary.portfolio90d).toBe(activeClients.reduce((sum, client) => sum + client.sales90d, 0));
+    const windows = lastMonthWindows(data.meta.generatedAt.slice(0, 10));
+    expect(summary.portfolioLastMonth).toBeCloseTo(activeClients.reduce((sum, client) => sum + client.purchases
+      .filter((purchase) => withinWindow(purchase.date, windows.current)).reduce((total, purchase) => total + purchase.total, 0), 0), 2);
     expect(summary.accountBalance).toBe(activeClients.reduce((sum, client) => sum + client.balance, 0));
     expect(summary.highRiskClients).toHaveLength(activeClients.filter((client) => client.health === 'critical').length);
-    expect(Number.isFinite(summary.portfolioKilos90d)).toBe(true);
+    expect(Number.isFinite(summary.portfolioKilosLastMonth)).toBe(true);
   });
 
   it('conserva como máximo las últimas cuatro vistas distintas y descarta valores inválidos', () => {

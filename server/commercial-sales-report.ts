@@ -15,11 +15,11 @@ import type {
   CommercialSellerVariationRow,
 } from '../shared/models.js';
 import { decodeMultiFilter, normalizeMultiFilter } from '../shared/multi-filter.js';
-import { cutoffDate, daysInclusive, includeReportingMonth, isoDate as iso, monthEnd, monthStart, reportingDate, shiftedMonth, utcDate } from './reporting-periods.js';
+import { coverageDay, cutoffDate, daysInclusive, includeReportingMonth, isoDate as iso, monthEnd, monthStart, reportingDate, shiftedMonth, utcDate } from './reporting-periods.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { metricShare, metricVariation, readMovementMetrics } from './report-metrics.js';
 import { COMMERCIAL_PRODUCT_GROUP_REST_LABEL, SPT_MAIN_PRODUCT_GROUPS } from './report-product-groups.js';
-import { compileMovementUniverse, EXECUTABLE_UNIVERSES } from './report-universes.js';
+import { compileMovementUniverse, EXECUTABLE_UNIVERSES, sqliteUpper } from './report-universes.js';
 import { ReloadableReadonlyDatabase } from './reloadable-database.js';
 
 const reportPath = () => process.env.SALICE_SPT_DB_PATH
@@ -32,7 +32,7 @@ const BRANCHES = [...UNIVERSE.branches];
 const ALLOWED_ISSUERS = [...UNIVERSE.allowedIssuers];
 const EXCLUDED_CLIENTS = [...UNIVERSE.excludedClients];
 const FOOD_CATEGORIES = ['Alimento Húmedo', 'Alimentos Balanceados', 'Snacks'];
-const BALANCEADO_GROUPS = ['Baires Masivo', 'Baires SPT', 'Devoluciones', 'Handler', 'Lokal', 'Nutri Pet', 'Patagonia Pet', 'Pet Nutrition', 'SP - Eukanuba + Iams'];
+const BALANCEADO_GROUPS = ['Baires Masivo', 'Baires SPT', 'Devoluciones', 'Handler', 'Lokal', 'Nutri Pet', 'Nutrición Profesional', 'Patagonia Pet', 'Pet Nutrition', 'SP - Eukanuba + Iams'];
 const DROVET_GROUPS = ['Drovet', 'Kualcos'];
 const SANITARIOS_GROUPS = ['Andacollo', 'BedyWood', 'CanCat', 'Chapas - QR', 'Sanicat', 'Sol Minerales', 'Zootec'];
 
@@ -118,7 +118,7 @@ export function getCommercialSalesReportMeta(): CommercialSalesReportMeta {
     available: true,
     sourceSystem: meta.get('source_system') ?? 'GESI API · facturas, notas de crédito y maestros Salice',
     rowCount: Number(dateRow.rowCount ?? 0),
-    coverageFrom: meta.get('coverage_from') ?? dateRow.minDate ?? '',
+    coverageFrom: coverageDay(meta.get('coverage_from')) || dateRow.minDate || '',
     minDate: dateRow.minDate ?? '',
     maxDate,
     reportingDate: reportDate,
@@ -167,7 +167,7 @@ function metric(database: DatabaseSync, where: ReturnType<typeof buildWhere>): C
 }
 
 function groupClause(groups: string[]) {
-  return `UPPER(TRIM(product_group)) IN (${groups.map((group) => `'${group.toUpperCase().replaceAll("'", "''")}'`).join(', ')})`;
+  return `UPPER(TRIM(product_group)) IN (${groups.map((group) => `'${sqliteUpper(group).replaceAll("'", "''")}'`).join(', ')})`;
 }
 
 const smallRetailClause = "UPPER(TRIM(channel)) = 'SMALL RETAIL'";
@@ -207,7 +207,7 @@ function mix(database: DatabaseSync, filters: CommercialSalesFilters, start: str
 }
 
 const productGroupMixCase = `CASE
-  ${SPT_MAIN_PRODUCT_GROUPS.map((group) => `WHEN UPPER(TRIM(product_group)) = '${group.toUpperCase().replaceAll("'", "''")}' THEN '${group.replaceAll("'", "''")}'`).join('\n  ')}
+  ${SPT_MAIN_PRODUCT_GROUPS.map((group) => `WHEN UPPER(TRIM(product_group)) = '${sqliteUpper(group).replaceAll("'", "''")}' THEN '${group.replaceAll("'", "''")}'`).join('\n  ')}
   ELSE '${COMMERCIAL_PRODUCT_GROUP_REST_LABEL}' END`;
 
 function productGroupMixPeriod(database: DatabaseSync, filters: CommercialSalesFilters, start: string, end: string) {

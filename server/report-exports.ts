@@ -252,8 +252,8 @@ function marsWorkbook(input: Partial<Record<string, unknown>>): ReportExportWork
     { header: 'Cuentas', key: 'accounts', numFmt: INTEGER }, { header: 'Sucursales cliente', key: 'clientBranches', numFmt: INTEGER },
     { header: 'Año anterior kg', key: 'previousYearKilos', numFmt: KILOS }, { header: 'Período anterior kg', key: 'previousPeriodKilos', numFmt: KILOS },
     { header: 'YTD kg', key: 'ytdKilos', numFmt: KILOS }, { header: 'YTD anterior kg', key: 'previousYtdKilos', numFmt: KILOS },
-    { header: 'YTD vs LY %', key: 'ytdVsPreviousYear', numFmt: PERCENT, dataType: 'percent' }, { header: 'Vs LY %', key: 'vsPreviousYear', numFmt: PERCENT, dataType: 'percent' },
-    { header: 'Vs período anterior %', key: 'vsPreviousPeriod', numFmt: PERCENT, dataType: 'percent' },
+    { header: 'Índice YTD vs año anterior (100% = igual)', key: 'ytdVsPreviousYear', numFmt: PERCENT, dataType: 'percent' }, { header: 'Índice vs año anterior (100% = igual)', key: 'vsPreviousYear', numFmt: PERCENT, dataType: 'percent' },
+    { header: 'Índice vs período anterior (100% = igual)', key: 'vsPreviousPeriod', numFmt: PERCENT, dataType: 'percent' },
   ], report.periods);
   addTable(workbook, 'Trimestres', [
     { header: 'Trimestre', key: 'label' },
@@ -302,8 +302,8 @@ function nutripetWorkbook(input: Partial<Record<string, unknown>>): ReportExport
     { header: 'Clientes', key: 'clients', numFmt: INTEGER }, { header: 'Unidades', key: 'units', numFmt: DECIMAL },
     { header: 'Venta neta', key: 'netAmount', numFmt: MONEY }, { header: 'Mes anterior kg', key: 'previousMonthKilos', numFmt: KILOS },
     { header: 'Año anterior kg', key: 'previousYearKilos', numFmt: KILOS }, { header: 'YTD kg', key: 'ytdKilos', numFmt: KILOS },
-    { header: 'YTD anterior kg', key: 'previousYtdKilos', numFmt: KILOS }, { header: 'Vs mes anterior %', key: 'vsPreviousMonth', numFmt: PERCENT, dataType: 'percent' },
-    { header: 'Vs LY %', key: 'vsPreviousYear', numFmt: PERCENT, dataType: 'percent' }, { header: 'YTD vs LY %', key: 'ytdVsPreviousYear', numFmt: PERCENT, dataType: 'percent' },
+    { header: 'YTD anterior kg', key: 'previousYtdKilos', numFmt: KILOS }, { header: 'Índice vs mes anterior (100% = igual)', key: 'vsPreviousMonth', numFmt: PERCENT, dataType: 'percent' },
+    { header: 'Índice vs año anterior (100% = igual)', key: 'vsPreviousYear', numFmt: PERCENT, dataType: 'percent' }, { header: 'Índice YTD vs año anterior (100% = igual)', key: 'ytdVsPreviousYear', numFmt: PERCENT, dataType: 'percent' },
   ];
   addTable(workbook, 'Historia mensual', timeColumns, report.monthly);
   addTable(workbook, 'Trimestres', [
@@ -358,8 +358,8 @@ function bairesWorkbook(input: Partial<Record<string, unknown>>): ReportExportWo
     { header: 'Clientes', key: 'clients', numFmt: INTEGER }, { header: 'Unidades', key: 'units', numFmt: DECIMAL },
     { header: 'Venta neta', key: 'netAmount', numFmt: MONEY }, { header: 'Mes anterior kg', key: 'previousMonthKilos', numFmt: KILOS },
     { header: 'Año anterior kg', key: 'previousYearKilos', numFmt: KILOS }, { header: 'YTD kg', key: 'ytdKilos', numFmt: KILOS },
-    { header: 'YTD anterior kg', key: 'previousYtdKilos', numFmt: KILOS }, { header: 'Vs mes anterior %', key: 'vsPreviousMonth', numFmt: PERCENT, dataType: 'percent' },
-    { header: 'Vs LY %', key: 'vsPreviousYear', numFmt: PERCENT, dataType: 'percent' }, { header: 'YTD vs LY %', key: 'ytdVsPreviousYear', numFmt: PERCENT, dataType: 'percent' },
+    { header: 'YTD anterior kg', key: 'previousYtdKilos', numFmt: KILOS }, { header: 'Índice vs mes anterior (100% = igual)', key: 'vsPreviousMonth', numFmt: PERCENT, dataType: 'percent' },
+    { header: 'Índice vs año anterior (100% = igual)', key: 'vsPreviousYear', numFmt: PERCENT, dataType: 'percent' }, { header: 'Índice YTD vs año anterior (100% = igual)', key: 'ytdVsPreviousYear', numFmt: PERCENT, dataType: 'percent' },
   ], report.monthly);
   addTable(workbook, 'Trimestres', [
     { header: 'Trimestre', key: 'label' }, { header: 'Desde', key: 'start', width: 15, numFmt: DATE, dataType: 'date' }, { header: 'Hasta', key: 'end', width: 15, numFmt: DATE, dataType: 'date' },

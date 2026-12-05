@@ -18,6 +18,19 @@ function localDate(value: string, timeZone: string) {
 }
 
 /**
+ * Día de cobertura documental. La captura guarda el inicio de consulta como
+ * ISO completo («2025-01-01T00:00:00.000Z»); compararlo como texto con
+ * «2025-01-01» da falso. Devuelve AAAA-MM-DD o vacío si el valor no es válido.
+ */
+export function coverageDay(value: unknown) {
+  if (typeof value !== 'string') return '';
+  const day = value.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || (value.length > 10 && !/^T\d{2}:\d{2}/.test(value.slice(10)))) return '';
+  const parsed = new Date(`${day}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? day : '';
+}
+
+/**
  * Fecha hasta la que un paquete permite informar actividad, aunque todavía no
  * existan movimientos en ese día o mes. Nunca retrocede respecto de la última
  * venta y usa el huso horario operativo de Salice.

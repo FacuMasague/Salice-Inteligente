@@ -9,7 +9,7 @@ import { clientKilos90d } from '../lib/commercial-metrics';
 import { partitionClientActivities } from '../lib/commercial-activities';
 import { ActionDialog } from './ActionDialog';
 import { AiCommercialExplanationCard } from './AiInsights';
-import type { AiCommercialExplanation, AiStoredArtifact } from '../../shared/ai';
+import type { AiCommercialExplanation, AiStaleArtifactReference, AiStoredArtifact } from '../../shared/ai';
 import { productAvailableStock } from '../../shared/product-stock';
 
 const healthLabel = { healthy: 'Riesgo bajo', attention: 'Atención', critical: 'Riesgo alto' } as const;
@@ -73,6 +73,7 @@ export function ClientPanel({ client, products, logistics, onClose, onPlanRoute,
   const [opportunityDeleteError, setOpportunityDeleteError] = useState('');
   const [opportunityToDelete, setOpportunityToDelete] = useState<CommercialActivity | null>(null);
   const [aiExplanation, setAiExplanation] = useState<AiStoredArtifact<AiCommercialExplanation> | null>(null);
+  const [aiExplanationStale, setAiExplanationStale] = useState<AiStaleArtifactReference | null>(null);
 
   useEffect(() => {
     setTab('summary');
@@ -86,6 +87,7 @@ export function ClientPanel({ client, products, logistics, onClose, onPlanRoute,
     setDeletingOpportunityId('');
     setOpportunityDeleteError('');
     setAiExplanation(null);
+    setAiExplanationStale(null);
     const controller = new AbortController();
     fetch(`/api/clients/${client.id}/operations`, { signal: controller.signal })
       .then((response) => response.json())
@@ -93,8 +95,8 @@ export function ClientPanel({ client, products, logistics, onClose, onPlanRoute,
       .catch((error: Error) => { if (error.name !== 'AbortError') { setActivities([]); setPromises([]); setReceivableEvents([]); } });
     fetch(`/api/ai/clients/${client.id}/explanation`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : null)
-      .then((payload) => setAiExplanation(payload?.artifact ?? null))
-      .catch((error: Error) => { if (error.name !== 'AbortError') setAiExplanation(null); });
+      .then((payload) => { setAiExplanation(payload?.artifact ?? null); setAiExplanationStale(payload?.stale ?? null); })
+      .catch((error: Error) => { if (error.name !== 'AbortError') { setAiExplanation(null); setAiExplanationStale(null); } });
     if (!client.active) {
       setRecommendationLoading(false);
       return () => controller.abort();
@@ -220,7 +222,7 @@ export function ClientPanel({ client, products, logistics, onClose, onPlanRoute,
                 <small>{client.salesBlocked ? 'Bloqueo de ventas informado' : client.sales90d <= 0 ? 'Sin compras en 90 días' : `Prioridad de revisión ${client.visitPriority}/100`}</small>
               </article>
             </section>
-            <AiCommercialExplanationCard artifact={aiExplanation} />
+            <AiCommercialExplanationCard artifact={aiExplanation} stale={aiExplanationStale} />
 
             {mode === 'full' && <ClientProfileCharts client={client} snapshotDate={snapshotDate} />}
 
@@ -286,7 +288,7 @@ export function ClientPanel({ client, products, logistics, onClose, onPlanRoute,
               {purchased.map((item, index) => (
                 <article key={item.product.id} className="purchase-row">
                   <span className="purchase-rank">{index + 1}</span>
-                  <div className="purchase-copy"><button className="entity-link product-entity-link" onClick={() => onOpenProduct?.(item.product)}>{item.product.name}<ChevronRight size={12} /></button><span>{item.quantity} unidades · {number(item.kilos, 2)} kg{item.kilosComplete ? '' : ' parciales'} · última compra {shortDate(item.lastDate)}</span></div>
+                  <div className="purchase-copy"><button className="entity-link product-entity-link" onClick={() => onOpenProduct?.(item.product)}>{item.product.name}<ChevronRight size={12} /></button><span>{item.quantity} unidades · {item.kilosComplete ? `${number(item.kilos, 2)} kg` : 'sin conversión a kg'} · última compra {shortDate(item.lastDate)}</span></div>
                   <strong>{money(item.total, true)}</strong>
                 </article>
               ))}

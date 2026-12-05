@@ -20,16 +20,17 @@ import {
   ShieldCheck,
   ShoppingBasket,
   Store,
-  TrendingUp,
   Users,
   WalletCards,
 } from 'lucide-react';
 import type { Client, DashboardData, NotificationItem } from '../../shared/models';
 import { clientPrimaryName, clientSecondaryName } from '../lib/client-name';
-import { longDate, money, number } from '../lib/format';
+import { longDate, number } from '../lib/format';
+import { HomeModulesSection } from '../components/HomeModules';
 import { buildHomeSummary, type HomeNavigationView } from '../lib/home-summary';
 
 interface HomeViewProps {
+  userId: string;
   data: DashboardData;
   notifications: NotificationItem[];
   availableViews: HomeNavigationView[];
@@ -89,22 +90,8 @@ function AccessButton({ view, onNavigate, directory = false }: { view: HomeNavig
   </button>;
 }
 
-export function HomeView({ data, notifications, availableViews, recentViews, onOpenClient, onNavigate }: HomeViewProps) {
-  const {
-    collectionItems,
-    opportunities,
-    priorityItems,
-    activeClients,
-    confirmedActiveClients,
-    reviewActiveClients,
-    portfolio90d,
-    portfolioKilos90d,
-    portfolioKilosComplete,
-    portfolioDelta,
-    accountBalance,
-    clientsWithDebitBalance,
-    highRiskClients,
-  } = buildHomeSummary(data, notifications);
+export function HomeView({ userId, data, notifications, availableViews, recentViews, onOpenClient, onNavigate }: HomeViewProps) {
+  const { collectionItems, opportunities, priorityItems } = buildHomeSummary(data, notifications);
   const clientById = new Map(data.clients.map((client) => [client.id, client]));
   const available = new Set(availableViews);
   const visibleRecentViews = recentViews.filter((view) => available.has(view)).slice(0, 4);
@@ -119,20 +106,7 @@ export function HomeView({ data, notifications, availableViews, recentViews, onO
       <div className="home-date"><span>Información actualizada</span><strong>{longDate(data.meta.generatedAt)}</strong></div>
     </section>
 
-    <section className="home-kpis" aria-label="Resumen comercial" data-tour="home-kpis">
-      <button className="home-kpi clients" onClick={() => onNavigate('clients')} aria-label="Abrir Clientes">
-        <span><Users size={20} /></span><div><small>Clientes activos</small><strong>{number(activeClients.length)}</strong><em>{number(confirmedActiveClients)} confirmados · {number(reviewActiveClients)} a revisar</em></div><ArrowRight size={16} />
-      </button>
-      <button className="home-kpi sales" onClick={() => onNavigate('sales-explorer')} aria-label="Abrir Ventas">
-        <span><TrendingUp size={20} /></span><div><small>Facturación / kilos · 90 días</small><strong>{money(portfolio90d, true)}</strong><em>{number(portfolioKilos90d, 2)} kg{portfolioKilosComplete ? '' : ' · conversión parcial'} · {portfolioDelta >= 0 ? '↑' : '↓'} {Math.abs(portfolioDelta)}% vs. trimestre anterior</em></div><ArrowRight size={16} />
-      </button>
-      <button className="home-kpi balance" onClick={() => onNavigate('finance')} aria-label="Abrir comprobantes de Cobranzas">
-        <span><CircleDollarSign size={20} /></span><div><small>Saldo neto en cuenta corriente</small><strong>{money(accountBalance, true)}</strong><em>{number(clientsWithDebitBalance)} clientes activos con saldo deudor</em></div><ArrowRight size={16} />
-      </button>
-      <button className="home-kpi risk" onClick={() => onNavigate('receivables')} aria-label="Abrir clientes de Cobranzas">
-        <span><AlertTriangle size={20} /></span><div><small>Riesgo de cobranza alto</small><strong>{number(highRiskClients.length)}</strong><em>Puntaje 55 o superior · revisar antes de vender</em></div><ArrowRight size={16} />
-      </button>
-    </section>
+    <HomeModulesSection userId={userId} data={data} notifications={notifications} onNavigate={onNavigate} />
 
     <section className="data-card home-shortcuts">
       <div className="data-card-header"><div><span className="section-kicker"><ReceiptText size={14} /> Accesos rápidos</span><h2>Tus últimas pantallas</h2><p>Se actualizan con las cuatro pestañas distintas que usaste más recientemente.</p></div></div>

@@ -17,7 +17,7 @@ import {
   commercialGoalSellerOptions,
   isCommercialGoalSeller,
 } from '../shared/commercial-goals-scope.js';
-import { daysInclusive, includeReportingMonth, reportingDate } from './reporting-periods.js';
+import { coverageDay, daysInclusive, includeReportingMonth, reportingDate } from './reporting-periods.js';
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { metricRatio as ratio, metricShare, readMovementMetrics } from './report-metrics.js';
 import { compileMovementUniverse, EXECUTABLE_UNIVERSES } from './report-universes.js';
@@ -349,7 +349,7 @@ export function getGeneralReportMeta(): GeneralReportMeta {
     available: true,
     sourceSystem: meta.get('source_system') ?? unavailable.sourceSystem,
     rowCount: Number(profile.rowCount),
-    coverageFrom: meta.get('coverage_from') ?? profile.minDate,
+    coverageFrom: coverageDay(meta.get('coverage_from')) || profile.minDate,
     minDate: profile.minDate,
     maxDate: profile.maxDate,
     reportingDate: reportDate,

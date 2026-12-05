@@ -44,6 +44,7 @@ const priceKgLabels: Record<PricePerKgStatus, string> = {
   ambiguous_presentation: 'Presentación no convertible',
   not_applicable: 'No corresponde comparar por kilo',
   no_reference: 'Sin precio de referencia',
+  previous_rule: 'Contenido de una regla anterior',
 };
 
 const orderLabels: Record<PriceOrder, string> = {
@@ -88,6 +89,7 @@ function friendlyPricePerKgExplanation(status: PricePerKgStatus) {
   if (status === 'reliable') return 'El contenido neto permite comparar importes por kilo.';
   if (status === 'ambiguous_presentation') return 'La presentación no permite convertir la unidad comercial a kilos con suficiente confianza.';
   if (status === 'not_applicable') return 'Para esta presentación se conserva el precio por unidad comercial.';
+  if (status === 'previous_rule') return 'El contenido registrado en esa fecha ya no coincide con el reconocido hoy; se conserva el precio por unidad.';
   return 'No hay un precio de referencia positivo para calcularlo.';
 }
 

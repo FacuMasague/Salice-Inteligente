@@ -203,7 +203,7 @@ export function ProductDemandAnalysis({ products, onOpenProduct, onOpenBrand, on
       <section className="analysis-kpi-grid demand-kpis-v211" aria-label="Resumen de demanda">
         <article><span>Unidades vendidas</span><strong>{number(payload.summary.current.units, 2)} U1</strong><small>{money(payload.summary.current.sales, true)} facturados en {windowDays} días</small></article>
         <article className={(payload.summary.variationPercent ?? 0) < 0 ? 'down' : 'up'}><span>Cambio frente al período anterior</span><strong>{signedPercent(payload.summary.variationPercent)}</strong><small>Anterior: {number(payload.summary.previous.units, 2)} U1</small></article>
-        <article><span>Kilos estimados</span><strong>{number(payload.summary.current.kilos, 2)} kg</strong><small>{payload.summary.kiloVariationPercent == null ? 'Sin base comparable' : `${signedPercent(payload.summary.kiloVariationPercent)} frente al período anterior`}</small></article>
+        <article><span>{payload.summary.kiloDataStatus === 'partial' ? 'Subtotal de kilos estimados' : 'Kilos estimados'}</span><strong>{payload.summary.kiloDataStatus === 'unavailable' ? 'Sin conversión' : `${number(payload.summary.current.kilos, 2)} kg`}</strong><small>{payload.summary.kiloVariationPercent == null ? 'Sin base completa comparable en kilos' : `${signedPercent(payload.summary.kiloVariationPercent)} frente al período anterior`}</small></article>
         <article><span>Compradores únicos</span><strong>{number(payload.summary.current.buyers)}</strong><small>{number(payload.summary.current.activeDays)} días con ventas en el período</small></article>
       </section>
 
@@ -252,7 +252,7 @@ export function ProductDemandAnalysis({ products, onOpenProduct, onOpenBrand, on
           <header><button type="button" className="demand-card-entity-v211" onClick={() => openEntity(row)}><span><strong>{row.label}</strong><small>{row.detail}</small></span><ChevronRight size={18} /></button><span className={`analysis-status-chip-v211 ${row.trend}`}>{trendLabels[row.trend]}</span></header>
           <div className="demand-card-main-v211"><DemandComparison row={row} /><div className="demand-card-change-v211"><span>Evolución</span><strong>{variationLabel(row)}</strong><small>{row.trend === 'stable' ? 'Dentro del margen de ±20%' : trendLabels[row.trend]}</small></div></div>
           <dl className="analysis-metric-list-v211">
-            <div><dt>Kilos estimados</dt><dd>{row.kiloDataStatus !== 'unavailable' ? `${number(row.current.kilos, 2)} kg` : 'Sin conversión'}</dd></div>
+            <div><dt>{row.kiloDataStatus === 'partial' ? 'Subtotal de kilos' : 'Kilos estimados'}</dt><dd>{row.kiloDataStatus !== 'unavailable' ? `${number(row.current.kilos, 2)} kg${row.kiloDataStatus === 'partial' ? ' calculables' : ''}` : 'Sin conversión'}</dd></div>
             <div><dt>Compradores</dt><dd>{number(row.current.buyers)}</dd></div>
             <div><dt>Rotación cada 30 días</dt><dd>{number(row.rotationPer30Days, 2)} U1</dd></div>
             <div><dt>Última venta</dt><dd>{row.lastSaleAt ? shortDate(row.lastSaleAt) : 'No observada'}</dd></div>

@@ -22,15 +22,25 @@ export const money = (value: number, compact = false) => compact
     maximumFractionDigits: 2,
   }).format(value);
 
-export const shortDate = (value: string) => {
-  if (!value) return 'Sin dato';
-  return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short' }).format(new Date(`${value}T12:00:00`));
+/**
+ * Día calendario de «AAAA-MM-DD» o de un ISO con hora (se toma su día, como
+ * la cobertura «2025-01-01T00:00:00.000Z»). Devuelve null si no es válido:
+ * nunca reemplaza un dato faltante por la fecha actual.
+ */
+export const calendarDate = (value: string | null | undefined): Date | null => {
+  if (!value) return null;
+  const parsed = /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value) ? new Date(`${value.slice(0, 10)}T12:00:00`) : new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
 };
 
-export const compactDate = (value: string) => {
-  if (!value) return 'Sin dato';
-  return new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(`${value}T12:00:00`));
+export const formatCalendarDate = (value: string | null | undefined, options: Intl.DateTimeFormatOptions) => {
+  const parsed = calendarDate(value);
+  return parsed ? new Intl.DateTimeFormat('es-AR', options).format(parsed) : 'Sin dato';
 };
+
+export const shortDate = (value: string) => formatCalendarDate(value, { day: '2-digit', month: 'short' });
+
+export const compactDate = (value: string) => formatCalendarDate(value, { day: '2-digit', month: '2-digit', year: '2-digit' });
 
 export const paymentDelay = (days: number) => days === 0
   ? 'al vencimiento'
@@ -70,7 +80,7 @@ export const creditTermDetail = (client: CreditTermClient) => {
 export const longDate = (value: string) => {
   if (!value) return 'Sin dato';
   const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00`) : new Date(value);
-  return new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'long', year: 'numeric' }).format(parsed);
+  return Number.isFinite(parsed.getTime()) ? new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'long', year: 'numeric' }).format(parsed) : 'Sin dato';
 };
 
 export const minutesAsTime = (minutes: number) => {
