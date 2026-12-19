@@ -39,6 +39,25 @@ describe('recuperación de existencias omitidas por paginación', () => {
     expect(result.rows.map((row) => row.productoID)).toEqual(masters.map((row) => row.productoID));
   });
 
+  it('recupera por código un producto que el maestro omitió y que sí trajeron las existencias', async () => {
+    const fetchStock = vi.fn();
+    const fetchProducts = vi.fn(async (codes: string[]) => codes.map((productoID) => ({ productoID, descripcion: 'Combo' })));
+    const result = await completeInventoryRows(products, ['P1', 'P2', 'P3'].map(stock), scope, warehouses, fetchStock, fetchProducts);
+    expect(fetchProducts).toHaveBeenCalledWith(['P3']);
+    expect(fetchStock).not.toHaveBeenCalled();
+    expect(result.recoveredMasterProductIDs).toEqual(['P3']);
+    expect(result.recoveredMasterProducts).toEqual([{ productoID: 'P3', descripcion: 'Combo' }]);
+    expect(products).toHaveLength(2);
+  });
+
+  it('sigue bloqueando si GESI no confirma el producto por código o devuelve otro', async () => {
+    const rows = ['P1', 'P2', 'P3'].map(stock);
+    await expect(completeInventoryRows(products, rows, scope, warehouses, vi.fn(), async () => [])).rejects.toThrow(/P3/);
+    await expect(completeInventoryRows(products, rows, scope, warehouses, vi.fn(),
+      async () => [{ productoID: 'OTRO' }])).rejects.toThrow(/no solicitados/);
+    await expect(completeInventoryRows(products, rows, scope, warehouses, vi.fn())).rejects.toThrow(/ausentes del maestro/);
+  });
+
   it('bloquea una respuesta vacía en vez de fabricar stock cero o reutilizar stock anterior', async () => {
     await expect(completeInventoryRows(products, [stock('P1')], scope, warehouses, async () => [])).rejects.toThrow(/P2/);
   });

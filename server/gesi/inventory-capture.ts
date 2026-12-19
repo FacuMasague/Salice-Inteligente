@@ -131,9 +131,33 @@ export async function completeInventoryRows(
   scope: InventoryScope,
   warehouses: GesiRow[],
   fetchByCodes: (codes: string[]) => Promise<GesiRow[]>,
+  fetchProductsByCodes?: (codes: string[]) => Promise<GesiRow[]>,
 ) {
   const inventory = normalizeInventoryRows(rows, scope, warehouses);
   const masterIDs = new Set(products.map((row) => String(row.productoID ?? '').trim()).filter(Boolean));
+  // El maestro de productos también puede omitir un código en la última página
+  // (anuncia N y entrega N-1). Si las existencias traen ese código, se lo pide
+  // al maestro por código; nunca se inventa un producto ni se descarta stock.
+  const recoveredMasterProducts: GesiRow[] = [];
+  const orphanIDs = [...new Set(inventory.rows.map((row) => String(row.productoID).trim()))]
+    .filter((id) => !masterIDs.has(id));
+  if (orphanIDs.length && fetchProductsByCodes) {
+    for (let index = 0; index < orphanIDs.length; index += 40) {
+      const codes = orphanIDs.slice(index, index + 40);
+      const requested = new Set(codes);
+      const fetched = await fetchProductsByCodes(codes);
+      if (fetched.some((row) => !requested.has(String(row.productoID ?? '').trim()))) {
+        throw new Error('La recuperación del maestro de productos devolvió códigos no solicitados.');
+      }
+      const byID = new Map(fetched.map((row) => [String(row.productoID).trim(), row]));
+      const absent = codes.filter((id) => !byID.has(id));
+      if (absent.length) throw new Error(`Las existencias contienen códigos ausentes del maestro de productos y GESI no los confirmó por código: ${absent.join(', ')}.`);
+      for (const id of codes) {
+        recoveredMasterProducts.push(byID.get(id)!);
+        masterIDs.add(id);
+      }
+    }
+  }
   const presentIDs = new Set(inventory.rows.map((row) => String(row.productoID).trim()));
   const missing = [...masterIDs].filter((id) => !presentIDs.has(id));
   const recoveredProductIDs: string[] = [];
@@ -161,5 +185,10 @@ export async function completeInventoryRows(
   if (inventory.rows.some((row) => !masterIDs.has(String(row.productoID).trim()))) {
     throw new Error('Las existencias contienen códigos ausentes del maestro de productos.');
   }
-  return { ...inventory, recoveredProductIDs };
+  return {
+    ...inventory,
+    recoveredProductIDs,
+    recoveredMasterProducts,
+    recoveredMasterProductIDs: recoveredMasterProducts.map((row) => String(row.productoID).trim()),
+  };
 }
