@@ -9,6 +9,7 @@ import {
   HOME_MODULE_LIMIT,
   HOME_MODULES,
   moveHomeModule,
+  needsHomeSales,
   parseHomeModules,
   summarizeReceivablesWork,
   toggleHomeModule,
@@ -58,33 +59,11 @@ describe('selección de módulos de Inicio', () => {
 });
 
 describe('cifras de los módulos de Inicio', () => {
-  it('ventas por producto, marca y vendedor del último mes, sólo de clientes activos', () => {
-    const data = snapshot();
-    const [first, second, inactive] = data.clients;
-    const [productA, productB] = data.products;
-    data.clients = [
-      { ...first, active: true, seller: 'Vendedor Uno', salesLastMonth: 900, previousSalesLastMonth: 300, purchases: [
-        { productId: productA.id, date: '2026-10-06', quantity: 1, total: 500 },
-        { productId: productA.id, date: '2026-10-05', quantity: 1, total: 10_000 }, // fuera: mes anterior
-        { productId: productB.id, date: '2026-11-05', quantity: 1, total: 400 },
-      ] },
-      { ...second, active: true, seller: '  ', salesLastMonth: 0, previousSalesLastMonth: 200, purchases: [] },
-      { ...inactive, active: false, seller: 'Vendedor Uno', salesLastMonth: 5_000, previousSalesLastMonth: 0, purchases: [
-        { productId: productB.id, date: '2026-10-20', quantity: 1, total: 5_000 },
-      ] },
-    ];
-    const metrics = buildHomeModuleMetrics(data, []);
-    expect(metrics.topProducts).toEqual([{ name: productA.name, amount: 500 }, { name: productB.name, amount: 400 }]);
-    expect(metrics.topSellers).toEqual([{ name: 'Vendedor Uno', amount: 900 }]);
-    expect(metrics.buyers).toMatchObject({ comparable: true, count: 1, previous: 2, averagePerBuyer: 900, delta: -50 });
-    const brandTotal = metrics.topBrands.reduce((sum, item) => sum + item.amount, 0);
-    expect(brandTotal).toBe(900);
-  });
-
-  it('sin los campos del último mes no inventa compradores ni comparación', () => {
-    const data = snapshot();
-    data.clients = data.clients.map((client) => ({ ...client, salesLastMonth: undefined, previousSalesLastMonth: undefined }));
-    expect(buildHomeModuleMetrics(data, []).buyers).toMatchObject({ comparable: false, count: 0, delta: null });
+  it('las ventas vienen del servidor y sólo se piden si hay un cuadro que las usa', () => {
+    expect(needsHomeSales(['overdue_debt', 'inventory_urgent'])).toBe(false);
+    for (const id of ['sales_last_month', 'buyers_last_month', 'active_clients', 'top_products', 'top_brands', 'top_sellers'] as const) expect(needsHomeSales([id])).toBe(true);
+    expect(buildHomeModuleMetrics(snapshot(), []).sales).toBeUndefined();
+    expect(buildHomeModuleMetrics(snapshot(), [], { sales: null }).sales).toBeNull();
   });
 
   it('deuda vencida y por vencer con los mismos comprobantes que Cobranzas', () => {

@@ -28,9 +28,9 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { InventoryAlertReview } from '../../shared/inventory-decisions';
-import type { DashboardData, NotificationItem } from '../../shared/models';
+import type { DashboardData, HomeSalesPayload, HomeSalesRankedRow, NotificationItem } from '../../shared/models';
 import { money, number, shortDate } from '../lib/format';
-import type { HomeNavigationView } from '../lib/home-summary';
+import { percentDelta, type HomeNavigationView } from '../lib/home-summary';
 import {
   buildHomeModuleMetrics,
   DEFAULT_HOME_MODULES,
@@ -40,6 +40,7 @@ import {
   HOME_MODULES,
   moveHomeModule,
   needsGoalProgress,
+  needsHomeSales,
   needsInventoryReviews,
   needsReceivablesWork,
   parseHomeModules,
@@ -48,7 +49,6 @@ import {
   type GoalProgressSummary,
   type HomeModuleId,
   type HomeModuleMetrics,
-  type RankedItem,
   type ReceivablesWorkSummary,
 } from '../lib/home-modules';
 
@@ -125,7 +125,10 @@ export function useHomeModules(userId: string) {
 }
 
 /** Datos que algunos módulos piden aparte; sólo se piden si el módulo está elegido. */
-function useModuleExtras(modules: HomeModuleId[], snapshotDate: string) {
+function useModuleExtras(modules: HomeModuleId[], generatedAt: string) {
+  const snapshotDate = generatedAt.slice(0, 10);
+  const wantsSales = needsHomeSales(modules);
+  const [sales, setSales] = useState<HomeSalesPayload | null | undefined>(undefined);
   const wantsInventory = needsInventoryReviews(modules);
   const wantsGoal = needsGoalProgress(modules);
   const wantsReceivables = needsReceivablesWork(modules);
@@ -133,6 +136,18 @@ function useModuleExtras(modules: HomeModuleId[], snapshotDate: string) {
   const [inventoryReviews, setInventoryReviews] = useState<Record<string, InventoryAlertReview> | null | undefined>(undefined);
   const [goal, setGoal] = useState<GoalProgressSummary | null | undefined>(undefined);
   const month = snapshotDate.slice(0, 7);
+
+  // Se vuelve a pedir cuando se activa una actualización de datos.
+  useEffect(() => {
+    if (!wantsSales) return;
+    let active = true;
+    setSales(undefined);
+    fetch('/api/home/sales')
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error()))
+      .then((payload: HomeSalesPayload) => { if (active) setSales(payload); })
+      .catch(() => { if (active) setSales(null); });
+    return () => { active = false; };
+  }, [wantsSales, generatedAt]);
 
   useEffect(() => {
     if (!wantsInventory || inventoryReviews !== undefined) return;
@@ -150,7 +165,7 @@ function useModuleExtras(modules: HomeModuleId[], snapshotDate: string) {
     setGoal(undefined);
     fetch(`/api/admin/goals/progress?month=${encodeURIComponent(month)}`)
       .then((response) => response.ok ? response.json() : Promise.reject(new Error()))
-      .then((payload: { month: string; sourceMaxDate: string; summaries: Array<{ mode: string; unit: 'kilos' | 'currency'; actual: number; target: number; completion: number | null; isPartial: boolean }> }) => {
+      .then((payload: { month: string; sourceMaxDate: string; summaries: Array<{ mode: string; unit: 'kilos' | 'currency'; actual: number; target: number; completion: number | null; isPartial: boolean; previousMonthActual?: number }> }) => {
         const core = payload.summaries.find((item) => item.mode === 'core');
         if (!active) return;
         setGoal(core ? {
@@ -160,6 +175,7 @@ function useModuleExtras(modules: HomeModuleId[], snapshotDate: string) {
           actual: core.actual,
           target: core.target,
           completion: core.completion,
+          previousActual: core.previousMonthActual ?? null,
           isPartial: core.isPartial,
           sourceMaxDate: payload.sourceMaxDate,
         } : null);
@@ -181,35 +197,56 @@ function useModuleExtras(modules: HomeModuleId[], snapshotDate: string) {
     return () => { active = false; };
   }, [wantsReceivables]);
 
-  return useMemo(() => ({ inventoryReviews, goal, receivables }), [inventoryReviews, goal, receivables]);
+  return useMemo(() => ({ inventoryReviews, goal, receivables, sales }), [inventoryReviews, goal, receivables, sales]);
 }
 
 const MONTH_NAMES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const monthName = (month: string) => MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? month;
-const delta = (value: number | null, label: string) => value == null ? 'sin base comparable' : `${value >= 0 ? '↑' : '↓'} ${Math.abs(value)}% ${label}`;
+const deltaText = (value: number) => `${value > 0 ? '↑' : value < 0 ? '↓' : '='} ${number(Math.abs(value))}%`;
+const deltaTone = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : 'even';
+
+/** Una comparación contra el mes anterior hasta la misma fecha. */
+interface Comparison { delta: number | null; label: string }
 const kilosOrMoney = (value: number, unit: 'kilos' | 'currency') => unit === 'kilos' ? `${number(value)} kg` : money(value, true);
 
 interface ModuleContent {
   value: string;
   detail: string;
-  list?: RankedItem[];
+  list?: HomeSalesRankedRow[];
   progress?: number | null;
+  comparisons?: Comparison[];
   tone?: 'loading' | 'muted';
 }
 
+/** Los cuadros de ventas comparten el mismo pedido al servidor y los mismos estados. */
+function withSales(sales: HomeSalesPayload | null | undefined, content: (value: HomeSalesPayload) => ModuleContent): ModuleContent {
+  if (sales === undefined) return { value: '…', detail: 'Leyendo las ventas del mes…', tone: 'loading' };
+  if (sales === null) return { value: '—', detail: 'No se pudieron leer las ventas. Abrí el Explorador de Ventas.', tone: 'muted' };
+  return content(sales);
+}
+
+const ranking = (list: HomeSalesRankedRow[]): ModuleContent => list.length
+  ? { value: '', detail: '', list }
+  : { value: '—', detail: 'Sin ventas en el mes en curso.', tone: 'muted' };
+
 function moduleContent(id: HomeModuleId, metrics: HomeModuleMetrics): ModuleContent {
-  const { summary } = metrics;
-  const previousThrough = shortDate(metrics.windows.previous.through);
+  const { summary, sales } = metrics;
   switch (id) {
     case 'sales_last_month':
-      return {
-        value: money(summary.portfolioLastMonth, true),
-        detail: `${number(summary.portfolioKilosLastMonth, 2)} kg${summary.portfolioKilosComplete ? '' : ' · conversión parcial'} · ${delta(summary.portfolioDelta, `vs. mes anterior (hasta el ${previousThrough})`)}`,
-      };
+      return withSales(sales, ({ current, previous }) => ({
+        value: money(current.netAmount, true),
+        detail: `sin IVA · ${number(current.kilos)} kg`,
+        comparisons: [
+          { delta: percentDelta(current.netAmount, previous.netAmount), label: `facturación vs. ${money(previous.netAmount, true)}` },
+          { delta: percentDelta(current.kilos, previous.kilos), label: `kilos vs. ${number(previous.kilos)} kg` },
+        ],
+      }));
     case 'buyers_last_month':
-      return metrics.buyers.comparable
-        ? { value: number(metrics.buyers.count), detail: `${money(metrics.buyers.averagePerBuyer, true)} por cliente · ${delta(metrics.buyers.delta, `vs. ${number(metrics.buyers.previous)} el mes anterior`)}` }
-        : { value: '—', detail: 'Hace falta una actualización de datos para calcularlo.', tone: 'muted' };
+      return withSales(sales, ({ current, previous }) => ({
+        value: number(current.buyers),
+        detail: `${money(current.buyers ? current.netAmount / current.buyers : 0, true)} por cliente, sin IVA`,
+        comparisons: [{ delta: percentDelta(current.buyers, previous.buyers), label: `vs. ${number(previous.buyers)} compradores` }],
+      }));
     case 'goal_progress': {
       const goal = metrics.goal;
       if (goal === undefined) return { value: '…', detail: 'Calculando el avance del mes…', tone: 'loading' };
@@ -220,16 +257,22 @@ function moduleContent(id: HomeModuleId, metrics: HomeModuleMetrics): ModuleCont
         value: goal.completion == null ? '—' : `${number(goal.completion, 1)}%`,
         detail: `${kilosOrMoney(goal.actual, goal.unit)} de ${kilosOrMoney(goal.target, goal.unit)} · ${pending > 0 ? `faltan ${kilosOrMoney(pending, goal.unit)}` : 'objetivo cumplido'}${goal.isPartial ? ` · datos al ${shortDate(goal.sourceMaxDate)}` : ''}`,
         progress: goal.completion,
+        comparisons: goal.previousActual == null ? undefined : [{ delta: percentDelta(goal.actual, goal.previousActual), label: `vs. ${kilosOrMoney(goal.previousActual, goal.unit)}` }],
       };
     }
     case 'top_products':
-      return metrics.topProducts.length ? { value: '', detail: '', list: metrics.topProducts } : { value: '—', detail: 'Sin ventas de productos en el último mes.', tone: 'muted' };
+      return withSales(sales, ({ topProducts }) => ranking(topProducts));
     case 'top_brands':
-      return metrics.topBrands.length ? { value: '', detail: '', list: metrics.topBrands } : { value: '—', detail: 'Sin ventas de productos en el último mes.', tone: 'muted' };
+      return withSales(sales, ({ topBrands }) => ranking(topBrands));
     case 'top_sellers':
-      return metrics.topSellers.length ? { value: '', detail: '', list: metrics.topSellers } : { value: '—', detail: 'Sin facturación en el último mes.', tone: 'muted' };
+      return withSales(sales, ({ topSellers }) => ranking(topSellers));
     case 'active_clients':
-      return { value: number(summary.activeClients.length), detail: `${number(summary.confirmedActiveClients)} confirmados · ${number(summary.reviewActiveClients)} a revisar` };
+      // Activo = compró en el mes en curso (decisión de Facundo del 22/12/2026).
+      return withSales(sales, ({ current, previous }) => ({
+        value: number(current.buyers),
+        detail: `compraron este mes · cartera habilitada: ${number(summary.activeClients.length)}`,
+        comparisons: [{ delta: percentDelta(current.buyers, previous.buyers), label: `vs. ${number(previous.buyers)} el mes anterior` }],
+      }));
     case 'inactive_clients':
       return { value: number(metrics.inactiveClients.count), detail: `Última compra antes del ${shortDate(metrics.inactiveClients.limitDate)} · ${number(metrics.inactiveClients.withoutPurchaseInYear)} sin compras en el último año` };
     case 'opportunities':
@@ -273,6 +316,12 @@ function moduleContent(id: HomeModuleId, metrics: HomeModuleMetrics): ModuleCont
   }
 }
 
+function RankedDelta({ item }: { item: HomeSalesRankedRow }) {
+  const delta = percentDelta(item.netAmount, item.previousNetAmount);
+  if (delta == null) return <u className="even" title="Sin ventas netas en el mismo período del mes anterior">nuevo</u>;
+  return <u className={deltaTone(delta)} title={`Mes anterior hasta la misma fecha: ${money(item.previousNetAmount, true)}`}>{deltaText(delta)}</u>;
+}
+
 function HomeModuleTile({ id, metrics, onNavigate }: { id: HomeModuleId; metrics: HomeModuleMetrics; onNavigate: (view: HomeNavigationView) => void }) {
   const definition = HOME_MODULES[id];
   const Icon = MODULE_ICONS[id];
@@ -282,8 +331,9 @@ function HomeModuleTile({ id, metrics, onNavigate }: { id: HomeModuleId; metrics
     <div>
       <small>{definition.title}</small>
       {content.list
-        ? <ol className="home-module-ranking">{content.list.map((item) => <li key={item.name}><b title={item.name}>{item.name}</b><i>{money(item.amount, true)}</i></li>)}</ol>
+        ? <ol className="home-module-ranking">{content.list.map((item) => <li key={item.name}><b title={item.name}>{item.name}</b><i>{money(item.netAmount, true)}</i><RankedDelta item={item} /></li>)}</ol>
         : <><strong>{content.value}</strong><em>{content.detail}</em></>}
+      {content.comparisons && <div className="home-module-comparisons">{content.comparisons.map((item) => <span key={item.label}>{item.delta == null ? <b className="even">sin base</b> : <b className={deltaTone(item.delta)}>{deltaText(item.delta)}</b>} {item.label}</span>)}</div>}
       {content.progress != null && <div className="home-module-progress" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, content.progress))}%` }} /></div>}
     </div>
     <ArrowRight size={16} />
@@ -377,12 +427,12 @@ export function HomeModulesSection({ userId, data, notifications, onNavigate }: 
 }) {
   const { modules, save, saveError, clearSaveError } = useHomeModules(userId);
   const [customizing, setCustomizing] = useState(false);
-  const extras = useModuleExtras(modules, data.meta.generatedAt.slice(0, 10));
+  const extras = useModuleExtras(modules, data.meta.generatedAt);
   const metrics = useMemo(() => buildHomeModuleMetrics(data, notifications, extras), [data, notifications, extras]);
 
   return <section className="home-modules" aria-label="Resumen comercial" data-tour="home-kpis">
     <header className="home-modules-header">
-      <div><strong>Tu resumen</strong><span>Período «último mes»: del {shortDate(metrics.windows.current.from)} al {shortDate(metrics.windows.current.through)}</span></div>
+      <div><strong>Tu resumen</strong>{metrics.sales && <span>Mes actual: del {shortDate(metrics.sales.current.from)} al {shortDate(metrics.sales.current.through)} · comparado con el {shortDate(metrics.sales.previous.from)} al {shortDate(metrics.sales.previous.through)}</span>}</div>
       <button type="button" className="button secondary home-modules-customize" onClick={() => { clearSaveError(); setCustomizing(true); }}><SlidersHorizontal size={14} /> Personalizar <span>{modules.length}/{HOME_MODULE_LIMIT}</span></button>
     </header>
     <div className="home-kpis" data-count={modules.length}>

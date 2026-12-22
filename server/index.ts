@@ -37,7 +37,7 @@ import { buildProductPriceAnalysis, buildProductPriceDetail, getProductPriceAnal
 import { initializeProductPriceHistory } from './product-price-history.js';
 import { ensureSnapshot, getBackupCount, getSnapshotPath, loadSnapshot } from './store.js';
 import { buildSptReport, getSptReportMeta, getSptReportPath } from './spt-report.js';
-import { buildSalesExplorer, getSalesExplorerDocument, getSalesExplorerMeta, getSalesExplorerPath } from './sales-explorer.js';
+import { buildHomeSales, buildSalesExplorer, getSalesExplorerDocument, getSalesExplorerMeta, getSalesExplorerPath } from './sales-explorer.js';
 import { buildReceivablesDashboard, getReceivableCaseDetail, RECEIVABLE_STATUSES } from './receivables-dashboard.js';
 import { exportGoalsHistoryXlsx, exportGoalsPdf, exportGoalsXlsx, exportInvoicePdf, exportReceivablesCsv, exportReceivablesXlsx, exportSalesCsv, exportSalesXlsx } from './admin-exports.js';
 import { exportReportXlsx, type ReportExportId } from './report-exports.js';
@@ -390,6 +390,13 @@ app.get('/api/admin/sales', (req, res) => {
   return res.json(report);
 });
 
+app.get('/api/home/sales', (_req, res) => {
+  const sales = buildHomeSales();
+  if (!sales) return res.status(503).json({ error: 'La base de ventas todavía no fue construida.' });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json(sales);
+});
+
 app.get('/api/admin/sales/document', (req, res) => {
   const key = String(req.query.key ?? '').trim().slice(0, 300);
   if (!key) return res.status(400).json({ error: 'Falta identificar el comprobante.' });
@@ -728,6 +735,7 @@ app.get('/api/admin/goals/progress', async (req, res) => {
       summaries: reports.map(({ mode, label, report }) => ({
         mode, label, unit: report!.unit, actual: report!.actual, target: report!.target,
         gap: report!.gap, completion: report!.completion, isPartial: report!.isPartial,
+        previousMonthActual: report!.previousMonthActual,
       })),
       sellers: [...sellerNames].sort((a, b) => a.localeCompare(b, 'es')).map((seller) => {
         const result = core.sellers.find((row) => row.name === seller);

@@ -1,6 +1,10 @@
 import { resolve } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { monthToDateWindows } from '../shared/last-month-window.js';
 import type {
+  HomeSalesPayload,
+  HomeSalesPeriod,
+  HomeSalesRankedRow,
   SalesExplorerClientRow,
   SalesExplorerDocumentDetail,
   SalesExplorerDocumentRow,
@@ -15,6 +19,7 @@ import { decodeMultiFilter, normalizeMultiFilter } from '../shared/multi-filter.
 import { resolveActiveDataPaths } from './data-bundle.js';
 import { metricShare, readMovementMetrics, type SqlValue } from './report-metrics.js';
 import { compileMovementUniverse, EXECUTABLE_UNIVERSES } from './report-universes.js';
+import { reportingDate } from './reporting-periods.js';
 import { ReloadableReadonlyDatabase } from './reloadable-database.js';
 
 const reportPath = () => process.env.SALICE_SPT_DB_PATH
@@ -313,6 +318,44 @@ function documentRows(database: DatabaseSync, where: ReturnType<typeof buildSale
     items: Number(row.items ?? 0),
   }));
   return { values, total };
+}
+
+/**
+ * Ventas del mes en curso para Inicio contra el mes anterior hasta la misma
+ * fecha. Usa el mismo universo que el Explorador y Ventas Comercial: importe
+ * neto sin IVA y notas de crédito restadas (decisión de Facundo del 22/12/2026).
+ */
+export function buildHomeSales(): HomeSalesPayload | null {
+  const database = db();
+  const meta = getSalesExplorerMeta();
+  if (!database || !meta.available) return null;
+  const windows = monthToDateWindows(reportingDate(meta.maxDate, meta.capturedAt));
+  const universe = baseUniverse();
+  const where = `${universe.sql} AND sale_date >= ? AND sale_date <= ?`;
+  const period = ({ from, through }: { from: string; through: string }): HomeSalesPeriod => {
+    const parameters = [...universe.parameters, from, through];
+    const { netAmount, kilos } = readMovementMetrics(database, where, parameters);
+    const buyers = Number(database.prepare(`
+      SELECT COUNT(*) AS total FROM (SELECT client_id FROM movements WHERE ${where} GROUP BY client_id HAVING SUM(net_amount) > 0.005)
+    `).get(...parameters)?.total ?? 0);
+    return { from, through, netAmount, kilos, buyers };
+  };
+  const top = (keyColumn: 'product_id' | 'brand' | 'seller', nameColumn: string, fallback: string): HomeSalesRankedRow[] => {
+    const totals = (window: { from: string; through: string }) => rows<{ key: string; name: string | null; netAmount: number }>(database.prepare(`
+      SELECT ${keyColumn} AS key, MAX(${nameColumn}) AS name, SUM(net_amount) AS netAmount
+      FROM movements WHERE ${where} GROUP BY ${keyColumn} ORDER BY netAmount DESC
+    `), [...universe.parameters, window.from, window.through]);
+    const previous = new Map(totals(windows.previous).map((row) => [row.key, Number(row.netAmount)]));
+    return totals(windows.current).filter((row) => row.netAmount > 0).slice(0, 3)
+      .map((row) => ({ name: row.name?.trim() || fallback, netAmount: Number(row.netAmount), previousNetAmount: previous.get(row.key) ?? 0 }));
+  };
+  return {
+    current: period(windows.current),
+    previous: period(windows.previous),
+    topProducts: top('product_id', 'product_name', 'Producto sin nombre'),
+    topBrands: top('brand', 'brand', 'Sin marca'),
+    topSellers: top('seller', 'seller', 'Sin vendedor'),
+  };
 }
 
 export function buildSalesExplorer(input: Partial<Record<string, unknown>>): SalesExplorerPayload | null {

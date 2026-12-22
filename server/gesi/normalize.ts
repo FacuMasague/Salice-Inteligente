@@ -34,7 +34,6 @@ import {
 } from '../../shared/salice-data-scope.js';
 import type { GesiRawCapture, GesiRow } from './types.js';
 import { UNASSIGNED_ENDPOINT_REJECTED } from './delivery-sheet-capture.js';
-import { lastMonthWindows, withinWindow } from '../../shared/last-month-window.js';
 import { productGroupLabel } from '../../shared/product-group-labels.js';
 
 const number = (value: unknown, fallback = 0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -181,7 +180,6 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
   const currentWindowDays = daysBetween(current90From, snapshotDate) + 1;
   const previousEqualFrom = addDays(current90From, -currentWindowDays);
   const monthKeys = recentMonthKeys(snapshotDate);
-  const monthWindows = lastMonthWindows(snapshotDate);
 
   const sellerLabels = makeLabelMap(capture.masters.sellers, 'vendedorID', ['fantasia', 'razonSocial']);
   const branchDefinitions = new Map<number, GesiRow>();
@@ -502,11 +500,6 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
       const previousSalesEqualWindow = roundMoney(clientInvoices
         .filter((invoice) => date(invoice.fechaDeEmision) >= previousEqualFrom && date(invoice.fechaDeEmision) < current90From)
         .reduce((sum, invoice) => sum + number(invoice.importeTotal), 0));
-      const salesIn = (window: { from: string; through: string }) => roundMoney(clientInvoices
-        .filter((invoice) => withinWindow(date(invoice.fechaDeEmision), window))
-        .reduce((sum, invoice) => sum + number(invoice.importeTotal), 0));
-      const salesLastMonth = salesIn(monthWindows.current);
-      const previousSalesLastMonth = salesIn(monthWindows.previous);
       const salesDelta = previousSales90d > 0
         ? Math.round(clamp((sales90d - previousSales90d) / previousSales90d * 100, -100, 300))
         : sales90d > 0 ? 100 : 0;
@@ -653,8 +646,6 @@ export function normalizeCapture(capture: GesiRawCapture): DashboardData {
         nextVisitAt: addDays(snapshotDate, visitPriority >= 80 ? 1 : visitPriority >= 60 ? 3 : 7),
         sales90d,
         previousSalesEqualWindow,
-        salesLastMonth,
-        previousSalesLastMonth,
         unmappedSales90d: roundMoney(sales90d - mappedSales),
         salesDelta,
         collectionRisk,

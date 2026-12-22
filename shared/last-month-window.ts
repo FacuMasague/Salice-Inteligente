@@ -1,10 +1,10 @@
 /**
- * Ventanas del cuadro de Inicio (decisión de Facundo del 05/11/2026): el último
- * mes hasta el corte contra el mes anterior hasta el mismo día. Con corte el
- * 05/11 compara del 06/10 al 05/11 contra el 06/09 al 05/10. Un día que no
- * existe en el mes se lleva a su último día (31/03 → 28/02).
+ * Ventanas del resumen de Inicio (decisión de Facundo del 22/12/2026): el mes en
+ * curso hasta el corte contra el mes anterior hasta la misma fecha. Con corte el
+ * 22/12 compara del 01/12 al 22/12 contra el 01/11 al 22/11. Un día que no
+ * existe en el mes anterior se lleva a su último día (31/03 → 28/02).
  */
-export interface LastMonthWindows {
+export interface MonthToDateWindows {
   current: { from: string; through: string };
   previous: { from: string; through: string };
 }
@@ -17,17 +17,11 @@ const shiftMonths = (day: string, months: number) => {
   return target.toISOString().slice(0, 10);
 };
 
-const nextDay = (day: string) => {
-  const value = new Date(`${day}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + 1);
-  return value.toISOString().slice(0, 10);
-};
-
-export function lastMonthWindows(through: string): LastMonthWindows {
-  const oneMonthBack = shiftMonths(through, -1);
+export function monthToDateWindows(through: string): MonthToDateWindows {
+  const previousThrough = shiftMonths(through, -1);
   return {
-    current: { from: nextDay(oneMonthBack), through },
-    previous: { from: nextDay(shiftMonths(through, -2)), through: oneMonthBack },
+    current: { from: `${through.slice(0, 7)}-01`, through },
+    previous: { from: `${previousThrough.slice(0, 7)}-01`, through: previousThrough },
   };
 }
 

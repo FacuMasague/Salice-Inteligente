@@ -270,9 +270,6 @@ export interface Client {
   sales90d: number;
   /** Ventas del período inmediatamente anterior con la misma cantidad de fechas que sales90d. Ausente en snapshots previos. */
   previousSalesEqualWindow?: number;
-  /** Ventas del último mes hasta el corte y del mes anterior hasta el mismo día (cuadro de Inicio). Ausentes en snapshots previos. */
-  salesLastMonth?: number;
-  previousSalesLastMonth?: number;
   unmappedSales90d: number;
   salesDelta: number;
   collectionRisk: number;
@@ -284,6 +281,27 @@ export interface Client {
   purchases: Purchase[];
   invoices: Invoice[];
   note: string;
+}
+
+export interface HomeSalesPeriod {
+  from: string;
+  through: string;
+  /** Importe neto sin IVA, con notas de crédito restadas. */
+  netAmount: number;
+  kilos: number;
+  /** Clientes con compra neta mayor a cero en el período. */
+  buyers: number;
+}
+
+export interface HomeSalesRankedRow { name: string; netAmount: number; previousNetAmount: number }
+
+/** Ventas del mes en curso para Inicio, con la base y las exclusiones del Explorador de Ventas. */
+export interface HomeSalesPayload {
+  current: HomeSalesPeriod;
+  previous: HomeSalesPeriod;
+  topProducts: HomeSalesRankedRow[];
+  topBrands: HomeSalesRankedRow[];
+  topSellers: HomeSalesRankedRow[];
 }
 
 export interface SnapshotMeta {

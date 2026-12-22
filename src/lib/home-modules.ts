@@ -5,8 +5,7 @@ import {
   type InventoryDecisionStatus,
 } from '../../shared/inventory-decisions';
 import { isActionableReceivableAmount, isReceivableSeller } from '../../shared/receivables-policy';
-import { lastMonthWindows, withinWindow } from '../../shared/last-month-window';
-import type { DashboardData, NotificationItem } from '../../shared/models';
+import type { DashboardData, HomeSalesPayload, NotificationItem } from '../../shared/models';
 import { buildHomeSummary, type HomeNavigationView } from './home-summary';
 
 /**
@@ -63,45 +62,45 @@ export const HOME_MODULE_CATEGORIES: HomeModuleCategory[] = ['Ventas', 'Clientes
 export const HOME_MODULES: Record<HomeModuleId, HomeModuleDefinition> = {
   sales_last_month: {
     id: 'sales_last_month', category: 'Ventas', tone: 'ochre', target: 'sales-explorer',
-    title: 'Facturación / kilos · último mes',
-    description: 'Facturación y kilos del último mes contra el mes anterior hasta el mismo día.',
-    rule: 'Importe total de los comprobantes de clientes activos, notas de crédito incluidas. Kilos según el contenido reconocido de cada producto.',
+    title: 'Facturación / kilos · mes actual',
+    description: 'Facturación y kilos del mes en curso contra el mes anterior hasta la misma fecha.',
+    rule: 'La misma base que el Explorador de Ventas y Ventas Comercial: importe neto sin IVA, con notas de crédito restadas y kilos informados por GESI.',
   },
   buyers_last_month: {
     id: 'buyers_last_month', category: 'Ventas', tone: 'ochre', target: 'clients',
-    title: 'Clientes compradores · último mes',
-    description: 'Cuántos clientes activos compraron en el último mes y cuánto compraron en promedio.',
-    rule: 'Clientes activos con facturación neta positiva en el último mes, contra el mes anterior hasta el mismo día.',
+    title: 'Clientes compradores · mes actual',
+    description: 'Cuántos clientes compraron en el mes en curso y cuánto compraron en promedio.',
+    rule: 'Clientes con compra neta mayor a cero (facturas menos notas de crédito) en la base del Explorador de Ventas. El Explorador suma además a los que sólo tuvieron notas de crédito.',
   },
   goal_progress: {
     id: 'goal_progress', category: 'Ventas', tone: 'green', target: 'reports',
     title: 'Objetivo de kilos del mes',
-    description: 'Avance del mes en curso contra el objetivo de kilos cargado.',
+    description: 'Avance del mes en curso contra el objetivo cargado y contra el mes anterior hasta la misma fecha.',
     rule: 'El mismo cálculo que Reporte General en «Objetivos kilos», con el plan comercial activo. Si el mes no tiene objetivo cargado, lo indica.',
   },
   top_products: {
     id: 'top_products', category: 'Ventas', tone: 'blue', target: 'products',
-    title: 'Productos más vendidos · último mes',
-    description: 'Los tres productos con mayor facturación en el último mes.',
-    rule: 'Renglones de producto de las facturas de clientes activos, con el importe del comprobante repartido por renglón. No resta notas de crédito.',
+    title: 'Productos más vendidos · mes actual',
+    description: 'Los tres productos con mayor facturación en el mes en curso y su variación contra el mes anterior hasta la misma fecha.',
+    rule: 'Importe neto sin IVA por producto, con notas de crédito restadas, igual que el Explorador de Ventas.',
   },
   top_brands: {
     id: 'top_brands', category: 'Ventas', tone: 'red', target: 'brands',
-    title: 'Marcas más vendidas · último mes',
-    description: 'Las tres marcas con mayor facturación en el último mes.',
+    title: 'Marcas más vendidas · mes actual',
+    description: 'Las tres marcas con mayor facturación en el mes en curso y su variación contra el mes anterior hasta la misma fecha.',
     rule: 'La misma base que «Productos más vendidos», agrupada por la marca de cada producto.',
   },
   top_sellers: {
     id: 'top_sellers', category: 'Ventas', tone: 'green', target: 'sellers',
-    title: 'Vendedores · último mes',
-    description: 'Los tres vendedores con mayor facturación de su cartera en el último mes.',
-    rule: 'Facturación del último mes de los clientes activos asignados a cada vendedor, como en Vendedores.',
+    title: 'Vendedores · mes actual',
+    description: 'Los tres vendedores con mayor facturación en el mes en curso y su variación contra el mes anterior hasta la misma fecha.',
+    rule: 'Importe neto sin IVA por vendedor asignado al cliente, con notas de crédito restadas, igual que el Explorador de Ventas.',
   },
   active_clients: {
     id: 'active_clients', category: 'Clientes', tone: 'green', target: 'clients',
-    title: 'Clientes activos',
-    description: 'Cartera activa, separada en confirmados y a revisar.',
-    rule: 'Clientes con estado activo en GESI dentro del alcance de clientes configurado.',
+    title: 'Clientes activos · mes actual',
+    description: 'Clientes que compraron en el mes en curso, contra el mes anterior hasta la misma fecha.',
+    rule: 'La misma cuenta que «Clientes compradores». Como referencia muestra la cartera habilitada en GESI dentro del alcance configurado.',
   },
   inactive_clients: {
     id: 'inactive_clients', category: 'Clientes', tone: 'red', target: 'clients',
@@ -196,8 +195,6 @@ export function moveHomeModule(current: HomeModuleId[], id: HomeModuleId, offset
   return next;
 }
 
-export interface RankedItem { name: string; amount: number }
-
 export interface GoalProgressSummary {
   month: string;
   requestedMonth: string;
@@ -205,6 +202,8 @@ export interface GoalProgressSummary {
   actual: number;
   target: number;
   completion: number | null;
+  /** Resultado del mes anterior hasta la misma fecha. */
+  previousActual: number | null;
   isPartial: boolean;
   sourceMaxDate: string;
 }
@@ -223,6 +222,8 @@ export interface HomeModuleExtras {
   inventoryReviews?: Record<string, InventoryAlertReview> | null;
   goal?: GoalProgressSummary | null;
   receivables?: ReceivablesWorkSummary | null;
+  /** undefined: todavía cargando; null: no se pudo leer. */
+  sales?: HomeSalesPayload | null;
 }
 
 /** Reduce la respuesta de /api/admin/receivables sin filtros a lo que muestra el módulo. */
@@ -251,16 +252,6 @@ const addDays = (day: string, days: number) => {
   return value.toISOString().slice(0, 10);
 };
 
-const roundMoney = (value: number) => Math.round(value * 100) / 100;
-
-const topThree = (totals: Map<string, number>): RankedItem[] => [...totals]
-  .filter(([, amount]) => amount > 0)
-  .map(([name, amount]) => ({ name, amount: roundMoney(amount) }))
-  .sort((left, right) => right.amount - left.amount || left.name.localeCompare(right.name, 'es'))
-  .slice(0, 3);
-
-const useful = (value: string, fallback: string) => value && value.trim() ? value.trim() : fallback;
-
 /**
  * Cifras de todos los módulos. Recibe los mismos datos que el resto del
  * programa (clientes ya filtrados por el alcance configurado y con la política
@@ -269,39 +260,7 @@ const useful = (value: string, fallback: string) => value && value.trim() ? valu
 export function buildHomeModuleMetrics(data: DashboardData, notifications: NotificationItem[], extras: HomeModuleExtras = {}) {
   const summary = buildHomeSummary(data, notifications);
   const snapshotDate = data.meta.generatedAt.slice(0, 10);
-  const windows = lastMonthWindows(snapshotDate);
   const { activeClients } = summary;
-
-  // Ventas por cliente del último mes y del mes anterior hasta el mismo día.
-  const comparable = activeClients.every((client) => typeof client.salesLastMonth === 'number' && typeof client.previousSalesLastMonth === 'number');
-  const buyers = comparable ? activeClients.filter((client) => (client.salesLastMonth ?? 0) > 0) : [];
-  const previousBuyers = comparable ? activeClients.filter((client) => (client.previousSalesLastMonth ?? 0) > 0).length : 0;
-  const buyersSales = buyers.reduce((sum, client) => sum + (client.salesLastMonth ?? 0), 0);
-
-  // Renglones de producto del último mes.
-  const productById = new Map(data.products.map((product) => [product.id, product]));
-  const productTotals = new Map<string, number>();
-  const brandTotals = new Map<string, number>();
-  for (const client of activeClients) {
-    for (const purchase of client.purchases) {
-      if (!withinWindow(purchase.date, windows.current)) continue;
-      const product = productById.get(purchase.productId);
-      const productName = product ? useful(product.name, purchase.productId) : purchase.productId;
-      productTotals.set(productName, (productTotals.get(productName) ?? 0) + purchase.total);
-      const brand = useful(product?.brand ?? '', 'Sin marca informada');
-      brandTotals.set(brand, (brandTotals.get(brand) ?? 0) + purchase.total);
-    }
-  }
-
-  // Cartera de cada vendedor, como en Vendedores.
-  const sellerTotals = new Map<string, number>();
-  for (const client of activeClients) {
-    const seller = useful(client.seller, 'Sin vendedor');
-    const sales = client.salesLastMonth ?? client.purchases
-      .filter((purchase) => withinWindow(purchase.date, windows.current))
-      .reduce((sum, purchase) => sum + purchase.total, 0);
-    sellerTotals.set(seller, (sellerTotals.get(seller) ?? 0) + sales);
-  }
 
   // Clientes sin compras recientes.
   const inactiveLimit = addDays(snapshotDate, -INACTIVE_CLIENT_DAYS);
@@ -345,17 +304,7 @@ export function buildHomeModuleMetrics(data: DashboardData, notifications: Notif
 
   return {
     summary,
-    windows,
-    buyers: {
-      comparable,
-      count: buyers.length,
-      previous: previousBuyers,
-      averagePerBuyer: buyers.length ? buyersSales / buyers.length : 0,
-      delta: comparable && previousBuyers > 0 ? Math.round((buyers.length - previousBuyers) / previousBuyers * 100) : null,
-    },
-    topProducts: topThree(productTotals),
-    topBrands: topThree(brandTotals),
-    topSellers: topThree(sellerTotals),
+    sales: extras.sales,
     inactiveClients: { count: withoutRecentPurchase.length, withoutPurchaseInYear, limitDate: inactiveLimit },
     blockedClients: { count: blocked.length, balance: blocked.reduce((sum, client) => sum + client.balance, 0) },
     overdue: {
@@ -388,5 +337,7 @@ export type HomeModuleMetrics = ReturnType<typeof buildHomeModuleMetrics>;
 
 /** Módulos que necesitan pedir datos aparte al servidor. */
 export const needsInventoryReviews = (modules: HomeModuleId[]) => modules.includes('inventory_urgent') || modules.includes('inventory_excess');
+const SALES_MODULES = new Set<HomeModuleId>(['sales_last_month', 'buyers_last_month', 'active_clients', 'top_products', 'top_brands', 'top_sellers']);
+export const needsHomeSales = (modules: HomeModuleId[]) => modules.some((id) => SALES_MODULES.has(id));
 export const needsGoalProgress = (modules: HomeModuleId[]) => modules.includes('goal_progress');
 export const needsReceivablesWork = (modules: HomeModuleId[]) => modules.includes('payment_promises');
